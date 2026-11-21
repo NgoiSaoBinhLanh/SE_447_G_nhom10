@@ -1,0 +1,854 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+export default function ProfilePage() {
+  const router = useRouter();
+  const [isFollowing, setIsFollowing] = useState(true);
+  const [likePost1, setLikePost1] = useState(false);
+  const [likeCount1, setLikeCount1] = useState(42);
+  const [likePost2, setLikePost2] = useState(false);
+  const [likeCount2, setLikeCount2] = useState(28);
+  const [activeTab, setActiveTab] = useState("all");
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  return (
+    <div className="bg-background font-body-md text-on-surface min-h-screen">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-6 right-6 z-50 px-4 py-2.5 rounded-full bg-primary text-white shadow-xl text-sm font-semibold flex items-center gap-2 animate-bounce">
+          <span className="material-symbols-outlined text-[18px]">verified</span>
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* LEFT SIDEBAR */}
+      <aside className="fixed left-0 top-0 h-screen w-72 bg-surface-container-low z-50 flex flex-col justify-between p-space-md shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-col gap-space-lg">
+          <Link href="/trang-chu" className="flex items-center gap-space-sm px-space-sm py-space-xs">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-primary to-secondary-container flex items-center justify-center text-white shadow-sm">
+              <span
+                className="material-symbols-outlined text-[18px]"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+              >
+                favorite
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <span className="font-headline-md text-headline-md font-bold tracking-tight text-primary leading-none">
+                Amoura
+              </span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
+                CupidConnect
+              </span>
+            </div>
+          </Link>
+
+          <nav className="flex flex-col gap-1">
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/trang-chu"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">home</span>
+                <span className="font-label-lg text-label-lg">Trang chủ</span>
+              </div>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/tim-kiem"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">explore</span>
+                <span className="font-label-lg text-label-lg">Khám phá hồ sơ</span>
+              </div>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/tim-kiem"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">favorite</span>
+                <span className="font-label-lg text-label-lg">Danh sách tương hợp</span>
+              </div>
+              <span className="bg-secondary-container text-on-secondary-container font-label-sm text-label-sm px-2 py-0.5 rounded-full">
+                12
+              </span>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/nhan-tin"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">forum</span>
+                <span className="font-label-lg text-label-lg">Nhắn tin</span>
+              </div>
+              <span className="bg-primary-container text-on-primary font-label-sm text-label-sm px-2 py-0.5 rounded-full">
+                3
+              </span>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/nhan-tin"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">video_camera_front</span>
+                <span className="font-label-lg text-label-lg">Phòng chờ Video Call</span>
+              </div>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/trang-chu"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">auto_stories</span>
+                <span className="font-label-lg text-label-lg">Bảng tin khoảnh khắc</span>
+              </div>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full bg-primary text-on-primary font-label-lg shadow-sm"
+              href="/ho-so"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">person</span>
+                <span className="font-label-lg text-label-lg">Hồ sơ cá nhân</span>
+              </div>
+            </Link>
+
+            <Link
+              className="flex items-center justify-between px-space-md py-space-sm rounded-full text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-all"
+              href="/ho-so"
+            >
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-[20px]">settings</span>
+                <span className="font-label-lg text-label-lg">Cài đặt</span>
+              </div>
+            </Link>
+          </nav>
+        </div>
+
+        <div className="pt-4 border-t border-outline-variant/30 flex items-center justify-between">
+          <Link href="/trang-chu" className="flex items-center gap-2 text-on-surface-variant hover:text-primary">
+            <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+            <span className="text-xs font-semibold">Về trang chủ</span>
+          </Link>
+          <button
+            onClick={() => router.push("/dang-nhap")}
+            className="p-1.5 rounded-full hover:bg-surface-container text-on-surface-variant hover:text-error transition-colors"
+            title="Đăng xuất"
+          >
+            <span className="material-symbols-outlined text-[18px]">logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* TOP HEADER */}
+      <div className="pl-72">
+        <header className="fixed top-0 left-72 right-0 h-16 bg-surface/80 backdrop-blur-xl z-40 flex items-center justify-between px-gutter shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+          <div className="flex items-center gap-space-sm bg-surface-container-low px-space-md py-1.5 rounded-full w-80">
+            <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+              search
+            </span>
+            <input
+              className="bg-transparent border-none outline-none font-body-sm text-body-sm text-on-surface w-full placeholder:text-outline"
+              placeholder="Tìm kiếm theo sở thích, tên..."
+              type="text"
+            />
+          </div>
+          <div className="flex items-center gap-space-md">
+            <button
+              onClick={() => showToast("Đã kích hoạt chế độ duyệt web an toàn")}
+              className="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-secondary-container transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[20px]">security</span>
+            </button>
+            <button
+              onClick={() => showToast("Bạn không có thông báo mới")}
+              className="relative w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-secondary-container transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[20px]">notifications</span>
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary"></span>
+            </button>
+            <Link href="/ho-so" className="flex items-center gap-2 pl-2 cursor-pointer">
+              <img
+                alt="Profile"
+                className="w-8 h-8 rounded-full object-cover"
+                src="https://lh3.googleusercontent.com/aida-public/AB6AXuBmvAQn4qfum49lymLzbcOC_pSoy8DvHhzhy_Z0ts_gMGTuKAjZZ9WOxt3OnZgLrpXXvIGVwdjk0qezbRF4iBDccudg_K3fndyV4V_jkOARX-DMSlXtU6vBqrOcVKUun_P_e1aTE-g9EyyXQlN7_lbfH_mSPTOTKOW8mxIzMTfTFX_x-cIFEAvbvd6a_eEp6U7Butw5nCUFIyzzFmUyC2ve3fCa9N8ugHEQngXN"
+              />
+              <span className="font-label-md text-label-md text-on-surface font-semibold hidden md:inline">
+                Mai Lan
+              </span>
+            </Link>
+          </div>
+        </header>
+
+        {/* MAIN PROFILE CONTENT */}
+        <main className="relative pt-16 bg-background min-h-screen">
+          <div className="flex flex-col w-full">
+            {/* Profile Banner */}
+            <div className="w-full px-space-md sm:px-gutter pt-space-md pb-space-sm max-w-7xl mx-auto">
+              <div className="relative w-full h-56 sm:h-72 lg:h-80 rounded-xl overflow-hidden shadow-sm bg-surface-container">
+                <div
+                  className="w-full h-full bg-cover bg-center"
+                  style={{
+                    backgroundImage:
+                      "url('https://lh3.googleusercontent.com/aida-public/AB6AXuD5gLv79iMJ-NTOEsOaNYHbDADIPBxZNe7XMlVes69ZknmFAwzgrMirAyKdc-fH9Sll0tW1NZCcMj7Nvcw8CDOMAk9nQyQimZpT6ZEsmlEtXAdezmUe1XO1umLcMaA7DztuLq6HOKhwVPDSi-7OoAY9Cwwo3xnkDUByAwTIQG8wFyQRVTtU6_XnR2Uc9CZaTDr5HhTVDZztU8rrQlfj9LGLYcxSe0cy9WKbbBnO')",
+                  }}
+                ></div>
+                <div className="absolute inset-0 bg-gradient-to-t from-on-surface/50 via-transparent to-black/20"></div>
+                <button
+                  onClick={() => showToast("Mở công cụ đổi ảnh bìa cá nhân")}
+                  className="absolute top-4 right-4 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-lowest/80 backdrop-blur-md text-on-surface hover:bg-surface-container-lowest shadow-sm transition-all font-label-sm text-label-sm cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-primary">photo_camera</span>
+                  <span className="font-semibold">Chỉnh sửa ảnh bìa</span>
+                </button>
+                <div className="absolute bottom-4 right-4 hidden sm:flex items-center gap-1 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-surface-container-lowest font-label-sm text-label-sm">
+                  <span className="material-symbols-outlined text-[15px] text-secondary-fixed">
+                    near_me
+                  </span>
+                  <span>Bán đảo Sơn Trà, Đà Nẵng</span>
+                </div>
+              </div>
+
+              {/* Profile Intro Card */}
+              <div className="relative -mt-16 sm:-mt-20 mx-2 sm:mx-6 bg-surface-container-lowest rounded-xl p-space-md sm:p-space-lg shadow-sm">
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md">
+                  <div className="flex flex-col sm:flex-row items-center sm:items-end gap-space-md text-center sm:text-left">
+                    <div className="relative -mt-12 sm:-mt-16">
+                      <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full p-1 bg-surface-container-lowest shadow-md overflow-hidden flex items-center justify-center">
+                        <img
+                          className="w-full h-full rounded-full object-cover"
+                          src="https://lh3.googleusercontent.com/aida-public/AB6AXuDxvikKLX9MI2e0aGAsVAYxfWavT39zZMSTDi6fJDu80GXfvxhn7H0gUlgH_s_lF7Io1KtXU_RDHUa_S8XyG1DzfjjJ9d9LiPjVcrdzb0cQ2qa03Nq_B9VT-pLoezk07dCpIZqMMMdtztYcO0otXe-4ZDilAM5J5DYLZ9tBd-OZBy4L31bb32OK1Ggz_gI-Nk54ZO5BDtSoATt8yUf_1abG6ySNEhXwAoCCLQlk"
+                          alt="Mai Lan Portrait"
+                        />
+                      </div>
+                      <span
+                        className="absolute bottom-2 right-2 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-500 border-2 border-surface-container-lowest shadow-sm"
+                        title="Đang hoạt động"
+                      ></span>
+                    </div>
+
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                        <h1 className="font-headline-lg text-headline-lg font-bold text-on-surface tracking-tight">
+                          Mai Lan, 24
+                        </h1>
+                        <span
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-container text-primary font-label-sm text-label-sm shadow-xs"
+                          title="Đã qua kiểm định sinh trắc 3D"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">verified</span>
+                          Xác thực KYC 3D
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm font-semibold">
+                          <span className="material-symbols-outlined text-[14px] text-primary">
+                            local_fire_department
+                          </span>
+                          98% Tỉ lệ hòa hợp
+                        </span>
+                      </div>
+                      <p className="font-body-md text-body-md text-secondary flex items-center justify-center sm:justify-start gap-1.5">
+                        <span className="material-symbols-outlined text-[17px] text-primary">
+                          architecture
+                        </span>
+                        Nhà thiết kế nội thất • Đà Nẵng
+                      </p>
+                      <div className="flex items-center justify-center sm:justify-start gap-space-lg pt-1 text-on-surface">
+                        <div className="flex items-baseline gap-1">
+                          <span className="font-title-md text-title-md font-bold text-on-surface">
+                            348
+                          </span>
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Người theo dõi
+                          </span>
+                        </div>
+                        <div className="flex items-baseline gap-1">
+                          <span className="font-title-md text-title-md font-bold text-on-surface">
+                            185
+                          </span>
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Đang theo dõi
+                          </span>
+                        </div>
+                        <div className="flex items-baseline gap-1">
+                          <span className="font-title-md text-title-md font-bold text-on-surface">
+                            24
+                          </span>
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Khoảnh khắc
+                          </span>
+                        </div>
+                        <div className="flex items-baseline gap-1">
+                          <span className="font-title-md text-title-md font-bold text-primary">
+                            1.2k
+                          </span>
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Yêu thích
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons Cluster */}
+                  <div className="flex items-center justify-center sm:justify-end gap-2.5 flex-wrap pt-2 lg:pt-0">
+                    <button
+                      onClick={() => showToast("Đang mở form chỉnh sửa trang cá nhân")}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-secondary-container hover:text-on-secondary-container transition-colors font-label-lg text-label-lg shadow-xs cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">edit</span>
+                      Chỉnh sửa trang cá nhân
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsFollowing(!isFollowing);
+                        showToast(
+                          isFollowing ? "Đã hủy theo dõi" : "Đã bắt đầu theo dõi Mai Lan"
+                        );
+                      }}
+                      className={`flex items-center gap-1.5 px-4 py-2 rounded-full transition-colors font-label-lg text-label-lg shadow-xs cursor-pointer ${
+                        isFollowing
+                          ? "bg-secondary-container text-primary hover:bg-primary-fixed"
+                          : "bg-primary text-on-primary hover:bg-primary-container"
+                      }`}
+                    >
+                      <span
+                        className="material-symbols-outlined text-[18px]"
+                        style={{ fontVariationSettings: isFollowing ? "'FILL' 1" : "'FILL' 0" }}
+                      >
+                        favorite
+                      </span>
+                      <span>{isFollowing ? "Đang theo dõi" : "Theo dõi"}</span>
+                    </button>
+                    <Link
+                      href="/nhan-tin"
+                      className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-on-primary hover:bg-primary-container transition-all font-label-lg text-label-lg shadow-sm"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">forum</span>
+                      Nhắn tin
+                    </Link>
+                    <button
+                      onClick={() => showToast("Tùy chọn tài khoản")}
+                      className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:bg-secondary-container hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">more_vert</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Main Body: Two Columns */}
+            <div className="w-full px-space-md sm:px-gutter py-space-md max-w-7xl mx-auto">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
+                {/* LEFT COLUMN: Profile Info */}
+                <div className="lg:col-span-5 flex flex-col gap-space-md">
+                  {/* Bio Card */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+                    <div className="flex items-center justify-between pb-space-xs">
+                      <h2 className="font-title-md text-title-md font-bold text-on-surface flex items-center gap-2">
+                        <span className="material-symbols-outlined text-primary text-[20px]">
+                          format_quote
+                        </span>
+                        Giới thiệu bản thân
+                      </h2>
+                      <span
+                        onClick={() => showToast("Chỉnh sửa câu giới thiệu")}
+                        className="material-symbols-outlined text-[18px] text-outline cursor-pointer hover:text-primary"
+                      >
+                        edit
+                      </span>
+                    </div>
+                    <p className="font-body-lg text-body-lg text-secondary leading-relaxed pt-1">
+                      &quot;Yêu những buổi chiều dạo biển ngắm hoàng hôn, thích đọc sách bên ly trà hoa cúc và tìm kiếm một tâm hồn đồng điệu để cùng chia sẻ những giai điệu acoustic mộc mạc.&quot;
+                    </p>
+                    <div className="flex items-center gap-2 pt-3 mt-3 border-t-0 bg-surface-container-low px-3 py-2 rounded-lg">
+                      <span className="material-symbols-outlined text-primary text-[18px]">
+                        verified_user
+                      </span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">
+                        Thành viên Verified Circle từ tháng 3, 2024
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Harmony & Lifestyle Matrix */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-md">
+                    <h2 className="font-title-md text-title-md font-bold text-on-surface flex items-center gap-2">
+                      <span className="material-symbols-outlined text-primary text-[20px]">
+                        psychology_alt
+                      </span>
+                      Thông tin tương hợp &amp; Đời sống
+                    </h2>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="bg-surface-container-low p-2.5 rounded-lg flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-primary shrink-0">
+                          <span className="font-label-md text-label-md font-bold">♉</span>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Cung hoàng đạo
+                          </span>
+                          <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                            Kim Ngưu
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="bg-surface-container-low p-2.5 rounded-lg flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">straighten</span>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Chiều cao
+                          </span>
+                          <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                            1m65
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="col-span-2 bg-surface-container-low p-2.5 rounded-lg flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">school</span>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-sm text-label-sm text-secondary">Học vấn</span>
+                          <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                            Cử nhân Kiến trúc &amp; Mỹ thuật
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="col-span-2 bg-surface-container-low p-2.5 rounded-lg flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">local_bar</span>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Lối sống &amp; Thói quen
+                          </span>
+                          <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                            Không hút thuốc • Cocktail dịp đặc biệt
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="col-span-2 bg-surface-container-low p-2.5 rounded-lg flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">favorite</span>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-sm text-label-sm text-secondary">
+                            Ngôn ngữ tình yêu
+                          </span>
+                          <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                            Thời gian chất lượng &amp; Lời khẳng định
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1">
+                      <span className="font-label-sm text-label-sm font-semibold text-secondary">
+                        Sở thích &amp; Niềm đam mê
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[14px]">coffee</span> Cà phê acoustic
+                        </span>
+                        <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[14px]">photo_camera</span> Nhiếp ảnh film
+                        </span>
+                        <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[14px]">palette</span> Làm gốm
+                        </span>
+                        <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[14px]">waves</span> Du lịch biển
+                        </span>
+                        <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[14px]">auto_stories</span> Tiểu thuyết cổ điển
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Spotify Widget */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+                    <div className="flex items-center justify-between pb-2">
+                      <span className="font-label-sm text-label-sm font-semibold text-secondary uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[18px] text-tertiary-container">
+                          graphic_eq
+                        </span>
+                        Giai điệu tâm hồn
+                      </span>
+                      <span className="font-label-sm text-label-sm text-primary font-medium">
+                        Spotify Sync
+                      </span>
+                    </div>
+                    <div className="p-3 bg-surface-container-low rounded-lg flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 shadow-xs bg-surface-container-highest">
+                          <img
+                            className="w-full h-full object-cover"
+                            src="https://lh3.googleusercontent.com/aida-public/AB6AXuBeUo-u7Z_6Iv6S16ZT63o6ocYrkDYuS-quMnX5mRC0hmjWWuElArpWEaoFzTf-9O7JiLKoSc5J7vZrTL46ReDrrRagozgI62sivrUQ-UkbXioFxwnxO4fRd26_kVxVeyQe11nV0OIbTJt-0tQRImf_FTlfLXcF8udgjHCBg0-5OI1ulrk1zhdupkygUbFLKFD2kgMY5i8IyL8cwZtNf1-pCpuxTrPWLdlpFsYH"
+                            alt="Album cover"
+                          />
+                          <div className="absolute inset-0 bg-primary/10 flex items-center justify-center">
+                            <span className="material-symbols-outlined text-[20px] text-on-primary">
+                              play_arrow
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-md text-label-md font-bold text-on-surface truncate">
+                            Until I Found You
+                          </span>
+                          <span className="font-body-sm text-body-sm text-secondary truncate">
+                            Stephen Sanchez • Đang nghe
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-end gap-0.5 h-6 shrink-0 text-primary">
+                        <div className="w-1 bg-primary rounded-full h-3 animate-pulse"></div>
+                        <div className="w-1 bg-primary rounded-full h-6 animate-pulse"></div>
+                        <div className="w-1 bg-primary rounded-full h-4 animate-pulse"></div>
+                        <div className="w-1 bg-primary rounded-full h-2 animate-pulse"></div>
+                        <div className="w-1 bg-primary rounded-full h-5 animate-pulse"></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Featured Photo Gallery */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-sm">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-title-md text-title-md font-bold text-on-surface flex items-center gap-2">
+                        <span className="material-symbols-outlined text-primary text-[20px]">
+                          photo_library
+                        </span>
+                        Khoảnh khắc nổi bật
+                      </h2>
+                      <button
+                        onClick={() => showToast("Đang mở album 48 ảnh của Mai Lan")}
+                        className="font-label-sm text-label-sm text-primary hover:underline font-semibold cursor-pointer"
+                      >
+                        Xem tất cả (48)
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      {[
+                        "https://lh3.googleusercontent.com/aida-public/AB6AXuDViOzvz26spcfjJTgAwejQNkSmTKRrfEjwG6VXtgAzjxTJxaIFGezRUUyWRv9l1ygxgJVE2qHGgTzI1dz7GUQdVGzK3pUb7gOBUtpG0cE_rmJSe7Bp_m2_l5cw8590Bp_bTMEkNl3SRJsCAV_-6f8qdpCogNVKzTAXoC5Ps1pdiJrVrC0vJMWCxYK4mZZRCuaIBTgCPpUiLp_zs69R0dKZv-7sozQhATHJwfZW",
+                        "https://lh3.googleusercontent.com/aida-public/AB6AXuCvqCSVrLqwntD-Iv6e_aouQmu98SVijQnn7ovMfFc3iI9TqCLpuj2o5n34eWo6xMvDTuOOEF6pbJhpgldjrJGO01o8qzwqAIZLyrcGOJ4vqwKNe0-ecffNmNwyR86-5cJ482yhsu-CMpAfPi6qIY7uQ-nVaqhUOuBNpm7EhQ3Dvgf8uYzXjkZ5oK65lvUlzDU7CKCQO7SjAuqYBIZCiui3Hj2kcP_tzqYJsj13",
+                        "https://lh3.googleusercontent.com/aida-public/AB6AXuD2DPhmRXS0aDD9jAm0ggA916AMOtYx1nfv9wfSkaEqkcaSw-wUcXBkOcnK7D4zbVReQ5Pq85Uha_yHMz01qZw8lulbNkgV3SW6WiiglpMvLTjmWQtBkXh3KEpOj2iHfsnU6AI3Oj0bXBJbGuSQvKEmXECcSfKZF5bNedEC7oaiYXM9xvkvV-YFNwDvupFtNYXxNQeZVraPkhpR0Rbpn3vFPS2AqahgxwDfRy79",
+                        "https://lh3.googleusercontent.com/aida-public/AB6AXuA7Me4-zV74ED7RRw59vz2FRvjk-1WDNLcx3KbmDOdEa6nDnG7X8dUpseJ_pnnBAlWJCvRdoP3ZWyyWG9MOQy_d_noJfRveW_uVhvDsMjDqRRAhIYRZxXz6lC5C8L0ns3V7IN7rK0QvUGLGqdJaDc7aXhylEx_DqVqWn68Y872aiI8QTUUfvbZISU33wI_N071KbN9mLblPee1Vlv-KfTlwWJRvvZS06tSav-6O",
+                        "https://lh3.googleusercontent.com/aida-public/AB6AXuD3zhB_mxupXqXFeJgULeiTy6X8HzYpX1DVZ_HmIDn3sxREa6IWsRdIkBIZDlJTiNvIqriYz40EE9mwzrUpfhehL0pwJLzqhc1HNqKxZC3jw23kw0-_ZCEtHAWcZBjorqxs_tDMqBtDVMFCnpQTlsyqbqEItHMglPvdpIrK6Z54lVSfUWD8BBRzIo9llBINf8OpCfixXCou7EnwsvuG7XQPPde_ZOyXWDyA1RoK",
+                        "https://lh3.googleusercontent.com/aida-public/AB6AXuCmUH9-v_UC0NCEOga0NpvLb63049GLboZe1hhuDuRFqKrOkwP2kiMV9Z1Ol8v08aAlPJx4vENGLuye5YLqHwZ6gYPUpRVYAxtG-eOhhzBLPKtm8mSkNezLIYfgeQyM2YB00V4i9-0-dL4PHVzywp7gVJUybH8TigYDj4x4T3d99L0DZ6XkApzMxnzQe64C9DNHPbq9PseSwGudYBNJWtFPbcb6KMAPgjq86fHd",
+                      ].map((imgUrl, i) => (
+                        <div
+                          key={i}
+                          onClick={() => showToast(`Đang xem ảnh nổi bật ${i + 1}`)}
+                          className="aspect-square rounded-lg overflow-hidden shadow-xs group relative cursor-pointer"
+                        >
+                          <img
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            src={imgUrl}
+                            alt="Featured moment"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Safe Space Trust Card */}
+                  <div className="bg-secondary-container/40 rounded-xl p-space-md flex items-start gap-3">
+                    <span className="material-symbols-outlined text-primary text-[24px] shrink-0">
+                      health_and_safety
+                    </span>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-title-md text-title-md font-bold text-on-surface">
+                        Không Gian An Toàn Amoura
+                      </span>
+                      <p className="font-body-sm text-body-sm text-secondary">
+                        Hồ sơ của Mai Lan đã được bảo hộ danh tính và kiểm định nhân trắc học 3D. Các cuộc gọi và tin nhắn được mã hoá đầu cuối an toàn.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* RIGHT COLUMN: Moments Feed */}
+                <div className="lg:col-span-7 flex flex-col gap-space-md">
+                  {/* Post Composer */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        className="w-10 h-10 rounded-full object-cover shrink-0 shadow-xs"
+                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuDGIiNrsqofthSwliY00yaP1UpJvgiz1rmCOUjAkiNOeIcDvQoyc_85OoIYGqzyUMAFxxrvXyKFSt4L8CMfIajwUoPnYkjB4r_Qc_V6bunNOvf4e1tOtdvgnPVSyyri-PQFQwZxNxS4gFtdlbnO653RTxjMpGW-dtR4x9hnvwKHnIh-aNOwdO7ED4FliShWK_9mqbsAlu6UOOLpQuJ42GfmXy7F2trIYbEyjHTe"
+                        alt="Avatar small"
+                      />
+                      <Link
+                        href="/trang-chu"
+                        className="flex-1 bg-surface-container-low px-4 py-2.5 rounded-full flex items-center text-outline hover:text-on-surface-variant cursor-pointer transition-colors"
+                      >
+                        <span className="font-body-md text-body-md">
+                          Mai Lan ơi, bạn đang nghĩ gì hôm nay?...
+                        </span>
+                      </Link>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t-0 flex-wrap gap-2">
+                      <div className="flex items-center gap-1 sm:gap-2">
+                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-secondary hover:bg-surface-container hover:text-primary transition-colors font-label-sm text-label-sm cursor-pointer">
+                          <span className="material-symbols-outlined text-[18px] text-primary">
+                            image
+                          </span>
+                          <span>Ảnh</span>
+                        </button>
+                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-secondary hover:bg-surface-container hover:text-primary transition-colors font-label-sm text-label-sm cursor-pointer">
+                          <span className="material-symbols-outlined text-[18px] text-tertiary">
+                            videocam
+                          </span>
+                          <span>Video</span>
+                        </button>
+                        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-secondary hover:bg-surface-container hover:text-primary transition-colors font-label-sm text-label-sm cursor-pointer">
+                          <span className="material-symbols-outlined text-[18px] text-primary-container">
+                            mood
+                          </span>
+                          <span>Cảm xúc</span>
+                        </button>
+                      </div>
+                      <Link
+                        href="/trang-chu"
+                        className="px-5 py-2 rounded-full bg-primary text-on-primary hover:bg-primary-container font-label-sm text-label-sm font-semibold transition-all shadow-xs"
+                      >
+                        Đăng khoảnh khắc
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Filter Tabs */}
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {[
+                      { key: "all", label: "Tất cả khoảnh khắc (24)" },
+                      { key: "media", label: "Ảnh & Video" },
+                      { key: "music", label: "Nhạc & Tâm tư" },
+                      { key: "tagged", label: "Được gắn thẻ" },
+                    ].map((tab) => (
+                      <button
+                        key={tab.key}
+                        onClick={() => setActiveTab(tab.key)}
+                        className={`px-4 py-2 rounded-full font-label-sm text-label-sm font-semibold shadow-xs shrink-0 cursor-pointer transition-colors ${
+                          activeTab === tab.key
+                            ? "bg-primary text-on-primary"
+                            : "bg-surface-container-lowest text-secondary hover:text-primary hover:bg-secondary-container"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* POST 1 */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md sm:p-space-lg shadow-sm flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <img
+                          className="w-11 h-11 rounded-full object-cover"
+                          src="https://lh3.googleusercontent.com/aida-public/AB6AXuBgwAphjrZXKUDbx54sye5fQ5efzWobyUb_lNY0MqD6DoqR7fhHOEelFQymgmwt40uAwyKFARl2iCn6lMI_Aw8cfKLyYwJl7p7v7hssDYLbCSqwAMLN4YHsDEaIumZ7LdjP8gVw72veaXWL0idtqNBtykDtkBCeRxQog4JVRkGZTiNR6fB856PF-F9GR7sriGyoKjewKviFlWdUrCZBhk64etjUm1evAfvAYnA-"
+                          alt="Mai Lan"
+                        />
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-2">
+                            <span className="font-title-md text-title-md font-bold text-on-surface">
+                              Mai Lan, 24
+                            </span>
+                            <span className="material-symbols-outlined text-primary text-[16px]">
+                              verified
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm font-semibold">
+                              98% Tương hợp
+                            </span>
+                          </div>
+                          <span className="font-body-sm text-body-sm text-secondary">
+                            Đà Nẵng • 30 phút trước
+                          </span>
+                        </div>
+                      </div>
+                      <button className="text-outline hover:text-on-surface p-1 rounded-full cursor-pointer">
+                        <span className="material-symbols-outlined text-[20px]">more_horiz</span>
+                      </button>
+                    </div>
+
+                    <p className="font-body-lg text-body-lg text-on-surface leading-relaxed">
+                      &quot;Hoàng hôn chiều nay đẹp đến nao lòng. Một tách trà hoa cúc và cuốn sách yêu thích... Ai cũng xứng đáng tìm được một người có thể im lặng ngồi cạnh nhau mà vẫn thấy bình yên.&quot;
+                    </p>
+
+                    <div className="relative w-full rounded-lg overflow-hidden bg-surface-container max-h-[460px] shadow-xs">
+                      <img
+                        className="w-full h-full object-cover"
+                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuBPiZlhAq2FxS2Tk-DijORBlTokF7W7TFE8lHtxWCFkiqhF0osBjP1asgptVrrxXmfbDAucM0RntTzO7Sh3nDSogtMGI8YlEYcDSV4dVQj7g2t1Yu_wHr95ONFA3EYGiBrTJ3KuA1-UwvjyWIr6sJ0LMcfnN4gLvw-aNZdjnhqAx6U03JfE7o1z6VeFaZ0XdTgqa8wlgrDcpuROhsBs9ksYjWas0wqhKz3tvGM8"
+                        alt="Sunset beach"
+                      />
+                    </div>
+
+                    <div className="p-2.5 sm:p-3 bg-surface-container-low rounded-lg flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-primary shrink-0">
+                          <span className="material-symbols-outlined text-[18px]">music_note</span>
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                            Until I Found You – Stephen Sanchez
+                          </span>
+                          <span className="font-label-sm text-label-sm text-secondary truncate">
+                            Đang nghe trên Spotify
+                          </span>
+                        </div>
+                      </div>
+                      <span className="material-symbols-outlined text-primary text-[20px] shrink-0">
+                        graphic_eq
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t-0 flex-wrap gap-2">
+                      <div className="flex items-center gap-4">
+                        <button
+                          onClick={() => {
+                            setLikePost1(!likePost1);
+                            setLikeCount1(likePost1 ? likeCount1 - 1 : likeCount1 + 1);
+                          }}
+                          className="flex items-center gap-1.5 text-primary hover:opacity-85 font-label-md text-label-md cursor-pointer"
+                        >
+                          <span
+                            className="material-symbols-outlined text-[20px] text-primary"
+                            style={{ fontVariationSettings: `'FILL' ${likePost1 ? 1 : 0}` }}
+                          >
+                            favorite
+                          </span>
+                          <span>{likeCount1} Yêu thích</span>
+                        </button>
+                        <button className="flex items-center gap-1.5 text-secondary hover:text-on-surface font-label-md text-label-md cursor-pointer">
+                          <span className="material-symbols-outlined text-[20px]">
+                            chat_bubble_outline
+                          </span>
+                          <span>8 Bình luận</span>
+                        </button>
+                      </div>
+                      <button
+                        onClick={() => showToast("Đã gửi tín hiệu Phá băng!")}
+                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-secondary-container text-primary hover:bg-primary-fixed transition-colors font-label-sm text-label-sm font-semibold shadow-xs cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">bolt</span>
+                        Gửi tín hiệu Phá băng
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* POST 2 */}
+                  <div className="bg-surface-container-lowest rounded-xl p-space-md sm:p-space-lg shadow-sm flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <img
+                          className="w-11 h-11 rounded-full object-cover"
+                          src="https://lh3.googleusercontent.com/aida-public/AB6AXuAu8X1mFiqgot0MSyCntGot-hXT3E0EJlFhOczzS3OZB3V4jFahG5T19HdhiLrQF4lNgbJbf4odKOhONQ73Ih9vd1JizoTznwM6losNvfZEtns3gxiuHlH8EaEAYGtOoTsPz1UVGLSPY3DUdJ-_5uiJrIhR34ekLJ3OeLGclU_7MOCwl8dTEsRZb7ItztSJIImStMotY9M3YbXPBwdftBmaqk1oZgxGIo6g0bjn"
+                          alt="Mai Lan working"
+                        />
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-2">
+                            <span className="font-title-md text-title-md font-bold text-on-surface">
+                              Mai Lan, 24
+                            </span>
+                            <span className="material-symbols-outlined text-primary text-[16px]">
+                              verified
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm">
+                              Đã duyệt Portfolio
+                            </span>
+                          </div>
+                          <span className="font-body-sm text-body-sm text-secondary">
+                            Đà Nẵng • 2 ngày trước
+                          </span>
+                        </div>
+                      </div>
+                      <button className="text-outline hover:text-on-surface p-1 rounded-full cursor-pointer">
+                        <span className="material-symbols-outlined text-[20px]">more_horiz</span>
+                      </button>
+                    </div>
+
+                    <p className="font-body-lg text-body-lg text-on-surface leading-relaxed">
+                      &quot;Góc thiết kế nhỏ của một căn homestay bên bờ sông Hàn vừa xong bảng vẽ cuối cùng! Tự thưởng cho mình một buổi tối cà phê acoustic mộc. Có ai ở Đà Nẵng biết quán nào chơi nhạc Trịnh và jazz ấm cúng không nhỉ?&quot;
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg overflow-hidden">
+                      <div className="h-64 bg-surface-container">
+                        <img
+                          className="w-full h-full object-cover"
+                          src="https://lh3.googleusercontent.com/aida-public/AB6AXuAUuMZMuaKTIKq2tfN23WmEy2CmXO7vsxQQbz9Ce-ylqj0spZw6Rrctv7aSnhn_YKHjDGAp15JcJQ_FmJkVh8Hnys2nPZ2TdOVqt0BwHjE33yx9ItPnKfgBPSTfcbXuXw_Oms-I39WB8crm0wPGGDszB0mOHj-vSKelPNKWBSlWTvrrssADHJR7B9HOMSk1qggmWch8K2TxlLO6-4amxjIcfsfcHCJjmoaGJAkw"
+                          alt="Design moodboard"
+                        />
+                      </div>
+                      <div className="h-64 bg-surface-container">
+                        <img
+                          className="w-full h-full object-cover"
+                          src="https://lh3.googleusercontent.com/aida-public/AB6AXuBoFTUEg5vWvUIvapdPCHh1ziYKCc8oPYE0BBeOfDYrZCEC0Xdy5bOlB9h6nRXMOGdgPz2e1yVszP40-eOes011XX6fl22-ZvlihnJm7miu9cT8kI90HKV-ZJ3wuN2eb_uvtAiDLAgvfO1yC_tmp7mYwwZNC549ryeJpzEhZ-pPGvtkT2LzYEVFiK83PoR1IpPrda9B0IeJneWWAXx-pd_X3reKP_ZzNwAZS4UR"
+                          alt="Latte and guitar"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t-0 flex-wrap gap-2">
+                      <div className="flex items-center gap-4">
+                        <button
+                          onClick={() => {
+                            setLikePost2(!likePost2);
+                            setLikeCount2(likePost2 ? likeCount2 - 1 : likeCount2 + 1);
+                          }}
+                          className="flex items-center gap-1.5 text-secondary hover:text-primary font-label-md text-label-md cursor-pointer"
+                        >
+                          <span
+                            className="material-symbols-outlined text-[20px]"
+                            style={{ fontVariationSettings: `'FILL' ${likePost2 ? 1 : 0}` }}
+                          >
+                            favorite_border
+                          </span>
+                          <span>{likeCount2} Yêu thích</span>
+                        </button>
+                        <button className="flex items-center gap-1.5 text-secondary hover:text-on-surface font-label-md text-label-md cursor-pointer">
+                          <span className="material-symbols-outlined text-[20px]">
+                            chat_bubble_outline
+                          </span>
+                          <span>5 Bình luận</span>
+                        </button>
+                      </div>
+                      <Link
+                        href="/nhan-tin"
+                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary text-on-primary hover:bg-primary-container transition-all font-label-sm text-label-sm font-semibold shadow-xs"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">video_call</span>
+                        Mời Video Call
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
