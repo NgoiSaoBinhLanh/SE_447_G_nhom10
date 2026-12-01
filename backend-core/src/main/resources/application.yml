@@ -1,0 +1,49 @@
+server:
+  port: ${BACKEND_CORE_PORT:8080}
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: amoura-backend-core
+  config:
+    import: optional:file:../.env[.properties],optional:file:.env[.properties]
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:amoura_db}?characterEncoding=UTF-8
+    username: ${POSTGRES_USER:amoura}
+    password: ${POSTGRES_PASSWORD:amoura_dev_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    encoding: UTF-8
+    baseline-on-migrate: true
+    baseline-version: 1
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+app:
+  cors:
+    allowed-origins: ${CORS_ORIGIN:http://localhost:3000}
+  jwt:
+    access-secret: ${JWT_ACCESS_SECRET:change_me_access_secret_min_32_chars_local_dev}
+    refresh-secret: ${JWT_REFRESH_SECRET:change_me_refresh_secret_min_32_chars_local_dev}
+    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -3,31 +3,79 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ApiClientError, apiFetch, saveAuthSession, type StoredUser } from "@/lib/api";
+
+interface AuthPayload {
+  accessToken: string;
+  refreshToken: string;
+  user: StoredUser;
+}
 
 export default function DangNhapPage() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     setIsLoading(true);
-
-    setTimeout(() => {
-      setIsLoading(false);
+    try {
+      const res = await apiFetch<AuthPayload>("/auth/login", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          matKhau: password,
+          rememberMe,
+        }),
+      });
+      saveAuthSession(res);
       setIsSuccess(true);
+      const target = res.user.vaiTro === "ADMIN" ? "/admin" : "/trang-chu";
       setTimeout(() => {
-        router.push("/trang-chu");
-      }, 800);
-    }, 1000);
+        router.push(target);
+      }, 350);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Không thể kết nối máy chủ. Vui lòng thử lại."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSocialLogin = () => {
-    router.push("/trang-chu");
+  const handleSocialLogin = async (provider = "GOOGLE") => {
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      const res = await apiFetch<AuthPayload>("/auth/oauth", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({
+          provider,
+          email: "minhanh@amoura.vn",
+          hoTen: "Nguyễn Minh Anh",
+        }),
+      });
+      saveAuthSession(res);
+      router.push("/trang-chu");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Đăng nhập mạng xã hội thất bại."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -114,7 +162,7 @@ export default function DangNhapPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
                 {/* Google */}
                 <button
-                  onClick={handleSocialLogin}
+                  onClick={() => handleSocialLogin("GOOGLE")}
                   className="group flex items-center justify-center space-x-2 py-3 px-4 rounded-full bg-surface-container-low hover:bg-surface-container transition-colors shadow-sm cursor-pointer"
                   type="button"
                 >
@@ -143,7 +191,7 @@ export default function DangNhapPage() {
 
                 {/* Apple */}
                 <button
-                  onClick={handleSocialLogin}
+                  onClick={() => handleSocialLogin("APPLE")}
                   className="group flex items-center justify-center space-x-2 py-3 px-4 rounded-full bg-surface-container-low hover:bg-surface-container transition-colors shadow-sm cursor-pointer"
                   type="button"
                 >
@@ -157,7 +205,7 @@ export default function DangNhapPage() {
 
                 {/* Facebook */}
                 <button
-                  onClick={handleSocialLogin}
+                  onClick={() => handleSocialLogin("FACEBOOK")}
                   className="group flex items-center justify-center space-x-2 py-3 px-4 rounded-full bg-surface-container-low hover:bg-surface-container transition-colors shadow-sm cursor-pointer"
                   type="button"
                 >
@@ -176,6 +224,38 @@ export default function DangNhapPage() {
                 <span className="absolute bg-surface-container-lowest px-4 font-body-sm text-body-sm text-tertiary">
                   hoặc đăng nhập bằng email
                 </span>
+              </div>
+
+              {/* Error Alert */}
+              {errorMessage && (
+                <div className="mb-4 px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-primary text-xs font-semibold flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px]">error</span>
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+
+              {/* Quick Demo Fill */}
+              <div className="mb-4 flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdentifier("minhanh@amoura.vn");
+                    setPassword("Amoura@123");
+                  }}
+                  className="px-3 py-1 rounded-full bg-surface-container-low hover:bg-secondary-container text-on-surface-variant font-semibold transition-colors cursor-pointer"
+                >
+                  Điền nhanh User mẫu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdentifier("admin@amoura.vn");
+                    setPassword("Admin@123");
+                  }}
+                  className="px-3 py-1 rounded-full bg-surface-container-low hover:bg-secondary-container text-on-surface-variant font-semibold transition-colors cursor-pointer"
+                >
+                  Điền nhanh Admin mẫu
+                </button>
               </div>
 
               {/* Form Inputs */}
@@ -252,12 +332,12 @@ export default function DangNhapPage() {
                       Ghi nhớ đăng nhập
                     </span>
                   </label>
-                  <a
+                  <Link
                     className="font-label-md text-label-md text-primary hover:text-primary-container transition-colors duration-150"
-                    href="#"
+                    href="/quen-mat-khau"
                   >
                     Quên mật khẩu?
-                  </a>
+                  </Link>
                 </div>
 
                 {/* CTA Button */}

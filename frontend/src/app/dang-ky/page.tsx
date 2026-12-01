@@ -1,24 +1,167 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ApiClientError, apiFetch, saveAuthSession, type StoredUser } from "@/lib/api";
+
+interface AuthPayload {
+  accessToken: string;
+  refreshToken: string;
+  user: StoredUser;
+}
 
 export default function DangKyPage() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
+  const [step, setStep] = useState<"form" | "otp">("form");
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [otpSeconds, setOtpSeconds] = useState(60);
+  const [registeredEmail, setRegisteredEmail] = useState("");
   const [formData, setFormData] = useState({
     name: "",
     emailOrPhone: "",
+    phone: "",
     birthdate: "",
     gender: "",
     password: "",
     agreeTerms: false,
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (step !== "otp" || otpSeconds <= 0) return;
+    const t = setInterval(() => setOtpSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => clearInterval(t);
+  }, [step, otpSeconds]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    router.push("/trang-chu");
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    const raw = formData.emailOrPhone.trim();
+    const isEmail = raw.includes("@");
+    const email = isEmail ? raw : formData.phone.trim();
+    if (!email || !email.includes("@")) {
+      setErrorMessage("Vui lòng nhập địa chỉ Email hợp lệ để nhận mã xác thực OTP.");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const genderMap: Record<string, string> = {
+        female: "FEMALE",
+        male: "MALE",
+        other: "OTHER",
+      };
+      const res = await apiFetch<{
+        email: string;
+        expiresInSeconds: number;
+        message: string;
+        devOtpHint?: string;
+      }>("/auth/register", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({
+          hoTen: formData.name.trim(),
+          email,
+          soDienThoai: formData.phone.trim() || undefined,
+          ngaySinh: formData.birthdate,
+          gioiTinh: genderMap[formData.gender] || "OTHER",
+          matKhau: formData.password,
+          agreeTerms: formData.agreeTerms,
+        }),
+      });
+      setRegisteredEmail(res.email);
+      setDevOtpHint(res.devOtpHint || null);
+      setOtpSeconds(res.expiresInSeconds || 60);
+      setStatusMessage(res.message);
+      setStep("otp");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError ? err.message : "Đăng ký thất bại, vui lòng thử lại."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      const res = await apiFetch<AuthPayload>("/auth/register/verify-otp", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({
+          identifier: registeredEmail,
+          otp: otpCode.trim(),
+        }),
+      });
+      saveAuthSession(res);
+      setStatusMessage("Xác thực OTP thành công! Đang chuyển vào Amoura...");
+      setTimeout(() => router.push("/trang-chu"), 500);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError ? err.message : "Mã OTP không hợp lệ."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      const res = await apiFetch<{
+        expiresInSeconds: number;
+        message: string;
+        devOtpHint?: string;
+      }>("/auth/register/resend-otp", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({ identifier: registeredEmail }),
+      });
+      setDevOtpHint(res.devOtpHint || null);
+      setOtpSeconds(res.expiresInSeconds || 60);
+      setStatusMessage(res.message);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError ? err.message : "Không thể gửi lại mã OTP."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleOAuth = async (provider: string) => {
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      const res = await apiFetch<AuthPayload>("/auth/oauth", {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({
+          provider,
+          email: "minhanh@amoura.vn",
+          hoTen: "Nguyễn Minh Anh",
+        }),
+      });
+      saveAuthSession(res);
+      router.push("/trang-chu");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError ? err.message : "Đăng ký mạng xã hội thất bại."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -219,7 +362,7 @@ export default function DangKyPage() {
                   <div className="grid grid-cols-3 gap-3">
                     {/* Google */}
                     <button
-                      onClick={() => router.push("/trang-chu")}
+                      onClick={() => handleOAuth("GOOGLE")}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-full bg-surface-container-low hover:bg-surface-container transition-colors shadow-sm group cursor-pointer"
                       title="Đăng ký với Google"
                       type="button"
@@ -249,7 +392,7 @@ export default function DangKyPage() {
 
                     {/* Apple */}
                     <button
-                      onClick={() => router.push("/trang-chu")}
+                      onClick={() => handleOAuth("APPLE")}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-full bg-surface-container-low hover:bg-surface-container transition-colors shadow-sm group cursor-pointer"
                       title="Đăng ký với Apple"
                       type="button"
@@ -264,7 +407,7 @@ export default function DangKyPage() {
 
                     {/* Facebook */}
                     <button
-                      onClick={() => router.push("/trang-chu")}
+                      onClick={() => handleOAuth("FACEBOOK")}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-full bg-surface-container-low hover:bg-surface-container transition-colors shadow-sm group cursor-pointer"
                       title="Đăng ký với Facebook"
                       type="button"
@@ -287,7 +430,73 @@ export default function DangKyPage() {
                   </div>
                 </div>
 
-                {/* REGISTRATION FORM */}
+                {errorMessage && (
+                  <div className="mb-4 px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-primary text-xs font-semibold">
+                    {errorMessage}
+                  </div>
+                )}
+                {statusMessage && (
+                  <div className="mb-4 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                    {statusMessage}
+                  </div>
+                )}
+
+                {step === "otp" ? (
+                  <form className="space-y-4" onSubmit={handleVerifyOtp}>
+                    <div className="p-4 rounded-2xl bg-surface-container-low text-xs text-on-surface-variant space-y-1.5">
+                      <p className="font-bold text-on-surface">
+                        Xác thực OTP kích hoạt tài khoản ({registeredEmail})
+                      </p>
+                      <p>
+                        Thời gian còn lại: <strong className="text-primary">{otpSeconds}s</strong>
+                      </p>
+                      {devOtpHint && (
+                        <p className="text-emerald-700 font-semibold">
+                          Mã OTP thử nghiệm (Dev): <span className="font-mono text-sm">{devOtpHint}</span>
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="font-label-md text-label-md text-on-surface">
+                        Nhập mã OTP (6 chữ số)
+                      </label>
+                      <input
+                        className="w-full py-3.5 px-5 rounded-full bg-surface-container-low text-on-surface text-center tracking-[0.4em] font-bold text-lg focus:outline-none focus:bg-surface focus:shadow-[0_0_0_3px_rgba(209,61,91,0.25)]"
+                        maxLength={6}
+                        placeholder="000000"
+                        required
+                        type="text"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setStep("form")}
+                        className="px-4 py-2.5 rounded-full bg-surface-container text-xs font-semibold text-on-surface-variant cursor-pointer"
+                      >
+                        Sửa thông tin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResendOtp}
+                        disabled={isLoading}
+                        className="px-4 py-2.5 rounded-full bg-secondary-container text-xs font-bold text-primary cursor-pointer"
+                      >
+                        Gửi lại mã OTP
+                      </button>
+                    </div>
+                    <button
+                      disabled={isLoading}
+                      className="w-full py-4 px-6 rounded-full bg-gradient-to-r from-primary via-primary-container to-secondary-container text-white font-label-lg text-label-lg shadow-lg cursor-pointer disabled:opacity-60"
+                      type="submit"
+                    >
+                      {isLoading ? "Đang xác thực..." : "Xác thực & Kích hoạt tài khoản"}
+                    </button>
+                  </form>
+                ) : (
+                /* REGISTRATION FORM */
                 <form className="space-y-4" onSubmit={handleSubmit}>
                   {/* FULL NAME FIELD */}
                   <div className="space-y-1.5">
@@ -442,16 +651,18 @@ export default function DangKyPage() {
                   {/* PRIMARY SUBMIT CTA */}
                   <div className="pt-3">
                     <button
-                      className="w-full py-4 px-6 rounded-full bg-gradient-to-r from-primary via-primary-container to-secondary-container text-white font-label-lg text-label-lg shadow-lg hover:shadow-xl hover:opacity-95 transform active:scale-[0.99] transition-all flex items-center justify-center gap-2 group cursor-pointer"
+                      disabled={isLoading}
+                      className="w-full py-4 px-6 rounded-full bg-gradient-to-r from-primary via-primary-container to-secondary-container text-white font-label-lg text-label-lg shadow-lg hover:shadow-xl hover:opacity-95 transform active:scale-[0.99] transition-all flex items-center justify-center gap-2 group cursor-pointer disabled:opacity-60"
                       type="submit"
                     >
-                      <span>Đăng ký ngay</span>
+                      <span>{isLoading ? "Đang xử lý..." : "Đăng ký ngay"}</span>
                       <span className="material-symbols-outlined text-[20px] transition-transform group-hover:translate-x-1">
                         arrow_forward
                       </span>
                     </button>
                   </div>
                 </form>
+                )}
 
                 {/* CARD FOOTER / LOGIN LINK */}
                 <div className="mt-7 pt-5 border-none flex flex-col items-center justify-center gap-2 text-center bg-surface-container-low/60 rounded-xl p-3.5">

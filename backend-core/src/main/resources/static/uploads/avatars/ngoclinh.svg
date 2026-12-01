@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="Vo Ngoc Linh">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="120" fill="url(#g)"/>
+  <circle cx="120" cy="90" r="38" fill="rgba(255,255,255,0.92)"/>
+  <path d="M54 202c6-34 32-54 66-54s60 20 66 54" fill="rgba(255,255,255,0.88)"/>
+  <circle cx="184" cy="184" r="26" fill="#ffffff" fill-opacity="0.95"/>
+  <text x="184" y="191" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#ea580c">NL</text>
+</svg>

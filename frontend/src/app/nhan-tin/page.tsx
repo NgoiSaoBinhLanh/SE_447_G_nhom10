@@ -1,80 +1,544 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
+import { io, type Socket } from "socket.io-client";
+import {
+  ApiClientError,
+  apiFetch,
+  DEFAULT_AVATAR_URL,
+  getAccessToken,
+  getStoredUser,
+  REALTIME_BASE_URL,
+  resolveMediaUrl,
+  updateStoredUser,
+  uploadMedia,
+  type StoredUser,
+} from "@/lib/api";
 
 interface Message {
   id: number;
   sender: "me" | "them";
   text?: string;
   time: string;
+  loaiTinNhan?: string;
+  trangThai?: string;
   isImage?: boolean;
   imageUrl?: string;
   imageCaption?: string;
+  failed?: boolean;
+  retryPayload?: {
+    matchId: number;
+    partnerId?: number;
+    loaiTinNhan: string;
+    noiDung?: string;
+    idChuDe?: number;
+    idDiaDiem?: number;
+  };
 }
 
+interface MatchConversation {
+  matchId: number;
+  partnerId: number;
+  partnerName: string;
+  partnerAge: number;
+  partnerAvatar: string | null;
+  partnerKyc: string;
+  partnerMbti: string | null;
+  soNgayChuoi: number;
+}
+
+interface IcebreakerItem {
+  id: number;
+  phanLoai: string;
+  noiDung: string;
+}
+
+interface DatePlaceItem {
+  id: number;
+  tenDiaDiem: string;
+  diaChi: string;
+  hinhAnh: string | null;
+  linkMap: string | null;
+}
+
+interface GiftItem {
+  id: number;
+  tenVatPham: string;
+  giaXu: number;
+  hinhAnh: string | null;
+  hieuUngDong: string | null;
+}
+
+const PENDING_STORAGE_KEY = "amoura_pending_msgs";
+
 export default function NhanTinPage() {
+  const [currentUser, setCurrentUser] = useState<StoredUser | null>(null);
+  const [myUserId, setMyUserId] = useState<number | null>(null);
+  const [matches, setMatches] = useState<MatchConversation[]>([]);
+  const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
+  const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const [activePartner, setActivePartner] = useState("Minh Thư");
   const [inboxTab, setInboxTab] = useState("all");
+  const [searchTerm, setSearchTerm] = useState("");
   const [inputText, setInputText] = useState("");
+  const [icebreakers, setIcebreakers] = useState<IcebreakerItem[]>([]);
+  const [iceIdx, setIceIdx] = useState(0);
+  const [datePlaces, setDatePlaces] = useState<DatePlaceItem[]>([]);
+  const [gifts, setGifts] = useState<GiftItem[]>([]);
+  const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [giftAnimationText, setGiftAnimationText] = useState<string | null>(null);
   const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
+  const [activeCallId, setActiveCallId] = useState<number | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{
+    matchId: number;
+    callId?: number;
+    callerId: number;
+    callerName?: string;
+  } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const socketRef = useRef<Socket | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const peerRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
 
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 1,
       sender: "them",
-      text: "Chào Mai Lan nha! Mình vừa xem qua hồ sơ của bạn, bất ngờ ghê khi chúng mình cùng có sở thích săn lùng các quán cà phê ngập tràn cây xanh và yêu mèo đến thế 🌿☕",
+      text: "Chào bạn! Hãy đăng nhập hoặc chọn một cuộc trò chuyện để nhắn tin thời gian thực qua Socket.IO ✨",
       time: "14:25",
-    },
-    {
-      id: 2,
-      sender: "me",
-      text: "Chào Thư! Cảm ơn bạn nhé. Mình cũng ấn tượng lắm với mấy dự án thiết kế nội thất mộc mạc bạn chia sẻ trên bảng tin. Cảm giác rất yên bình và ấm áp ✨",
-      time: "14:28",
-    },
-    {
-      id: 3,
-      sender: "them",
-      isImage: true,
-      imageUrl:
-        "https://lh3.googleusercontent.com/aida-public/AB6AXuDi0fEXAdMXg47n4NVMhUGJh4_TjEuKKBrtXhfTsmbVtM2nRrkMv-WoPMapSVp6r75Kzabvu6Yb69LCFOekCHGxorkzTIqpm9F2ZXI-wj1LZ8GPlhAWTms_0vBk52jTyY6ov2yFRVcT4UD6bwLCk-79yrgoTstVkg5zpSeoXk1xGc63xEkyygn5ucQjCV2uyAAeqrRbnQ6EeBA757jkygtiiiaqo8ctWGmxhlM6",
-      imageCaption:
-        "Đây là góc ruột của mình ở phố cổ nè, chiều nay ghé qua mà thấy thanh thản lạ thường!",
-      time: "14:30",
     },
   ]);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+
+  const activeMatch = matches.find((m) => m.matchId === activeMatchId) || null;
+  const activePartnerOnline = activeMatch
+    ? onlineUserIds.includes(activeMatch.partnerId)
+    : true;
+
+  const mapServerMsg = useCallback(
+    (m: {
+      id: number;
+      idNguoiGui: number;
+      noiDung: string | null;
+      loaiTinNhan: string;
+      trangThai: string;
+      thoiGianGui: string;
+    }): Message => {
+      const isMe = myUserId !== null && m.idNguoiGui === myUserId;
+      const isImg = m.loaiTinNhan === "IMAGE";
+      return {
+        id: m.id,
+        sender: isMe ? "me" : "them",
+        text: isImg ? undefined : m.noiDung || "",
+        isImage: isImg,
+        imageUrl: isImg ? resolveMediaUrl(m.noiDung) || m.noiDung || "" : undefined,
+        imageCaption: isImg ? "Hình ảnh đính kèm" : undefined,
+        loaiTinNhan: m.loaiTinNhan,
+        trangThai: m.trangThai,
+        time: new Date(m.thoiGianGui).toLocaleTimeString("vi-VN", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      };
+    },
+    [myUserId]
+  );
+
+  const loadMessages = useCallback(
+    async (matchId: number) => {
+      try {
+        const list = await apiFetch<
+          Array<{
+            id: number;
+            idNguoiGui: number;
+            noiDung: string | null;
+            loaiTinNhan: string;
+            trangThai: string;
+            thoiGianGui: string;
+          }>
+        >(`/chat/${matchId}/messages`);
+        setMessages(list.map(mapServerMsg));
+        socketRef.current?.emit("chat:join", { matchId });
+      } catch {
+        // ignore if unauthenticated
+      }
+    },
+    [mapServerMsg]
+  );
+
+  useEffect(() => {
+    const user = getStoredUser();
+    if (user) {
+      setMyUserId(user.id);
+      setCurrentUser(user);
+    }
+    if (getAccessToken()) {
+      apiFetch<{
+        hoTen?: string;
+        anhDaiDien?: string | null;
+        trangThaiKyc?: string;
+        soDuXu?: number | null;
+      }>("/profile/me")
+        .then((p) => {
+          updateStoredUser({
+            ...(p.hoTen ? { hoTen: p.hoTen } : {}),
+            anhDaiDien: p.anhDaiDien ?? null,
+            ...(p.trangThaiKyc ? { trangThaiKyc: p.trangThaiKyc } : {}),
+            ...(typeof p.soDuXu === "number" ? { soDuXu: p.soDuXu } : {}),
+          });
+          setCurrentUser(getStoredUser());
+        })
+        .catch(() => {});
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const requestedMatchId = Number(params.get("matchId") || "0");
+    if (params.get("mode") === "video") {
+      setIsVideoModalOpen(true);
+    }
+
+    Promise.all([
+      apiFetch<MatchConversation[]>("/matches"),
+      apiFetch<IcebreakerItem[]>("/chat/icebreakers"),
+      apiFetch<DatePlaceItem[]>("/chat/date-places"),
+      apiFetch<GiftItem[]>("/chat/gifts"),
+    ])
+      .then(([matchList, ibs, places, giftList]) => {
+        setMatches(matchList);
+        setIcebreakers(ibs);
+        setDatePlaces(places);
+        setGifts(giftList);
+        if (matchList.length > 0) {
+          const chosen =
+            matchList.find((m) => m.matchId === requestedMatchId) || matchList[0];
+          setActiveMatchId(chosen.matchId);
+          setActivePartner(chosen.partnerName);
+        }
+      })
+      .catch(() => {
+        // Keep static preview when unauthenticated
+      });
+  }, []);
+
+  useEffect(() => {
+    if (activeMatchId) {
+      void loadMessages(activeMatchId);
+    }
+  }, [activeMatchId, loadMessages]);
+
+  // Socket.IO connection
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token) return;
+
+    const socket = io(REALTIME_BASE_URL, {
+      auth: { token },
+      transports: ["websocket", "polling"],
+    });
+    socketRef.current = socket;
+
+    socket.on("presence:update", (payload: { onlineUserIds?: number[] }) => {
+      if (payload.onlineUserIds) setOnlineUserIds(payload.onlineUserIds);
+    });
+
+    socket.on("chat:message", (msg) => {
+      if (msg.idTuongHop === activeMatchId) {
+        setMessages((prev) => {
+          if (prev.some((p) => p.id === msg.id)) return prev;
+          return [...prev, mapServerMsg(msg)];
+        });
+      }
+    });
+
+    socket.on("chat:gift:received", (payload) => {
+      if (payload.message?.idTuongHop === activeMatchId) {
+        setMessages((prev) => {
+          if (prev.some((p) => p.id === payload.message.id)) return prev;
+          return [...prev, mapServerMsg(payload.message)];
+        });
+        setGiftAnimationText(`🎁 ${payload.giftName || "Quà tặng Amoura"}`);
+        setTimeout(() => setGiftAnimationText(null), 3500);
+      }
+    });
+
+    socket.on("video:incoming", (payload) => {
+      setIncomingCall(payload);
+    });
+
+    socket.on("video:ended", () => {
+      setIsVideoModalOpen(false);
+      showToast("Cuộc gọi Video đã kết thúc");
+    });
+
+    const handleForceDisconnect = () => {
+      socket.disconnect();
+    };
+    window.addEventListener("amoura:disconnect-socket", handleForceDisconnect);
+
+    return () => {
+      window.removeEventListener("amoura:disconnect-socket", handleForceDisconnect);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [activeMatchId, mapServerMsg, showToast]);
+
+  const queueFailedMessage = (
+    payload: NonNullable<Message["retryPayload"]>,
+    localId: number
+  ) => {
+    try {
+      const existing = JSON.parse(localStorage.getItem(PENDING_STORAGE_KEY) || "[]");
+      existing.push({ localId, ...payload });
+      localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(existing));
+    } catch {
+      // ignore storage errors
+    }
   };
 
-  const handleSendMessage = (textToSend?: string) => {
-    const text = textToSend || inputText;
-    if (!text.trim()) return;
-
-    const newMsg: Message = {
-      id: Date.now(),
-      sender: "me",
-      text: text,
-      time: "Vừa xong",
-    };
-
-    setMessages((prev) => [...prev, newMsg]);
+  const handleSendMessage = async (
+    textToSend?: string,
+    opts?: { loaiTinNhan?: string; idChuDe?: number; idDiaDiem?: number }
+  ) => {
+    const text = (textToSend ?? inputText).trim();
+    const loaiTinNhan = opts?.loaiTinNhan || "TEXT";
+    if (!text && !opts?.idChuDe && !opts?.idDiaDiem) return;
     if (!textToSend) setInputText("");
 
-    // Automated romantic response simulation after 1.5s
-    setTimeout(() => {
-      const reply: Message = {
-        id: Date.now() + 1,
-        sender: "them",
-        text: "Thật tuyệt vời khi được trò chuyện cùng bạn! Bạn có muốn cùng mình khám phá quán cà phê này vào cuối tuần không? ☕🌸",
-        time: "Vừa xong",
-      };
-      setMessages((prev) => [...prev, reply]);
-    }, 1500);
+    if (!activeMatchId) {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now(), sender: "me", text, time: "Vừa xong" },
+      ]);
+      return;
+    }
+
+    const payload = {
+      matchId: activeMatchId,
+      partnerId: activeMatch?.partnerId,
+      loaiTinNhan,
+      noiDung: text,
+      idChuDe: opts?.idChuDe,
+      idDiaDiem: opts?.idDiaDiem,
+    };
+
+    const socket = socketRef.current;
+    if (socket && socket.connected) {
+      socket.emit(
+        "chat:send",
+        payload,
+        (ack: { ok: boolean; message?: Parameters<typeof mapServerMsg>[0]; delivery?: string; error?: string }) => {
+          if (ack?.ok && ack.message) {
+            setMessages((prev) => {
+              if (prev.some((p) => p.id === ack.message!.id)) return prev;
+              return [...prev, { ...mapServerMsg(ack.message!), trangThai: ack.delivery || "SENT" }];
+            });
+          } else {
+            const failId = Date.now();
+            queueFailedMessage(payload, failId);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: failId,
+                sender: "me",
+                text,
+                time: "Lỗi kết nối",
+                failed: true,
+                retryPayload: payload,
+              },
+            ]);
+          }
+        }
+      );
+      return;
+    }
+
+    // Fallback to REST or queue offline retry (ActivityDiagram 10_image10.png)
+    try {
+      const saved = await apiFetch<Parameters<typeof mapServerMsg>[0]>(
+        `/chat/${activeMatchId}/messages`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            loaiTinNhan,
+            noiDung: text,
+            idChuDe: opts?.idChuDe,
+            idDiaDiem: opts?.idDiaDiem,
+          }),
+        }
+      );
+      setMessages((prev) => [...prev, mapServerMsg(saved)]);
+    } catch {
+      const failId = Date.now();
+      queueFailedMessage(payload, failId);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: failId,
+          sender: "me",
+          text,
+          time: "Mất kết nối",
+          failed: true,
+          retryPayload: payload,
+        },
+      ]);
+      showToast("Mất kết nối mạng! Tin nhắn được lưu tạm để gửi lại (Retry).");
+    }
   };
+
+  const handleRetryMessage = async (msg: Message) => {
+    if (!msg.retryPayload) return;
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+    await handleSendMessage(msg.retryPayload.noiDung, {
+      loaiTinNhan: msg.retryPayload.loaiTinNhan,
+      idChuDe: msg.retryPayload.idChuDe,
+      idDiaDiem: msg.retryPayload.idDiaDiem,
+    });
+  };
+
+  const handleUploadChatImage = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadMedia(file, "chat");
+      await handleSendMessage(url, { loaiTinNhan: "IMAGE" });
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Tải ảnh thất bại.");
+    }
+  };
+
+  const handleSendGift = async (gift: GiftItem) => {
+    if (!activeMatchId) {
+      showToast("Vui lòng chọn một cặp tương hợp để tặng quà.");
+      return;
+    }
+    try {
+      const res = await apiFetch<{
+        message: Parameters<typeof mapServerMsg>[0];
+        soDuXu: number;
+        giftName: string;
+      }>(`/chat/${activeMatchId}/gifts`, {
+        method: "POST",
+        body: JSON.stringify({ giftId: gift.id }),
+      });
+      updateStoredUser({ soDuXu: res.soDuXu });
+      window.dispatchEvent(new CustomEvent("amoura:auth-updated"));
+      setMessages((prev) => [...prev, mapServerMsg(res.message)]);
+      setGiftModalOpen(false);
+      setGiftAnimationText(`🎁 Đã tặng ${res.giftName}!`);
+      setTimeout(() => setGiftAnimationText(null), 3500);
+    } catch (err) {
+      showToast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Không thể tặng quà. Vui lòng kiểm tra số dư Xu!"
+      );
+    }
+  };
+
+  const startVideoCall = async () => {
+    setIsVideoModalOpen(true);
+    try {
+      if (navigator.mediaDevices?.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        localStreamRef.current = stream;
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+      }
+    } catch {
+      // Allow UI call simulation if browser has no camera
+    }
+    if (activeMatchId && activeMatch) {
+      try {
+        const call = await apiFetch<{ id: number }>("/video/calls", {
+          method: "POST",
+          body: JSON.stringify({ idTuongHop: activeMatchId }),
+        });
+        setActiveCallId(call.id);
+        socketRef.current?.emit("video:invite", {
+          matchId: activeMatchId,
+          partnerId: activeMatch.partnerId,
+          callId: call.id,
+          callerName: getStoredUser()?.hoTen || "Bạn",
+        });
+      } catch {
+        // Ignore if unauthenticated
+      }
+    }
+  };
+
+  const endVideoCall = async () => {
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    peerRef.current?.close();
+    peerRef.current = null;
+    setIsVideoModalOpen(false);
+    if (activeCallId) {
+      try {
+        await apiFetch(`/video/calls/${activeCallId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ trangThai: "COMPLETED" }),
+        });
+      } catch {
+        // ignore
+      }
+      setActiveCallId(null);
+    }
+    if (activeMatchId && activeMatch) {
+      socketRef.current?.emit("video:end", {
+        matchId: activeMatchId,
+        partnerId: activeMatch.partnerId,
+        callId: activeCallId,
+      });
+    }
+  };
+
+  const handleUnmatch = async () => {
+    if (!activeMatch) return;
+    try {
+      await apiFetch(`/matches/${activeMatch.matchId}`, { method: "DELETE" });
+      const next = matches.filter((m) => m.matchId !== activeMatch.matchId);
+      setMatches(next);
+      setActiveMatchId(next[0]?.matchId || null);
+      setActivePartner(next[0]?.partnerName || "Amoura");
+      showToast(`Đã hủy tương hợp với ${activeMatch.partnerName}`);
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không thể hủy tương hợp");
+    }
+  };
+
+  const handleReportPartner = async () => {
+    if (!activeMatch) return;
+    try {
+      await apiFetch("/reports", {
+        method: "POST",
+        body: JSON.stringify({
+          loaiDoiTuong: "USER",
+          idDoiTuongViPham: activeMatch.partnerId,
+          lyDo: "Báo cáo hành vi không phù hợp trong cuộc trò chuyện",
+        }),
+      });
+      showToast("Đã gửi báo cáo vi phạm tới Quản trị viên!");
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không thể gửi báo cáo");
+    }
+  };
+
+  const currentIcebreaker =
+    icebreakers.length > 0
+      ? icebreakers[iceIdx % icebreakers.length]
+      : {
+          id: 1,
+          phanLoai: "Lãng mạn",
+          noiDung:
+            "Nếu cuối tuần này mình đi cà phê, bạn thích rooftop ngắm hoàng hôn hay quán sân vườn yên tĩnh?",
+        };
 
   return (
     <div className="bg-[#F8F3F4] text-slate-800 font-sans antialiased overflow-hidden h-screen flex flex-col">
@@ -86,41 +550,121 @@ export default function NhanTinPage() {
         </div>
       )}
 
-      {/* Video Call Modal Simulation */}
+      {/* Gift Floating Animation Banner (UC18) */}
+      {giftAnimationText && (
+        <div className="fixed inset-x-0 top-20 z-50 flex justify-center pointer-events-none">
+          <div className="px-6 py-3 rounded-full bg-gradient-to-r from-brand-600 to-rose-500 text-white font-bold shadow-2xl animate-bounce">
+            {giftAnimationText}
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Video Call Prompt (UC20) */}
+      {incomingCall && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-white border border-rose-200 rounded-2xl p-4 shadow-2xl flex items-center gap-4">
+          <span className="text-xs font-bold text-slate-800">
+            📹 {incomingCall.callerName || "Đối phương"} đang gọi Video cho bạn...
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMatchId(incomingCall.matchId);
+              setActiveCallId(incomingCall.callId || null);
+              setIncomingCall(null);
+              void startVideoCall();
+            }}
+            className="px-3.5 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+          >
+            Nhận cuộc gọi
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              socketRef.current?.emit("video:reject", {
+                matchId: incomingCall.matchId,
+                partnerId: incomingCall.callerId,
+                callId: incomingCall.callId,
+              });
+              setIncomingCall(null);
+            }}
+            className="px-3.5 py-1.5 rounded-full bg-rose-100 text-brand-700 text-xs font-bold cursor-pointer"
+          >
+            Từ chối
+          </button>
+        </div>
+      )}
+
+      {/* Video Call Modal (UC20 WebRTC) */}
       {isVideoModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full text-center flex flex-col items-center">
-            <div className="relative mb-4">
-              <img
-                alt="Minh Thư"
-                className="w-24 h-24 rounded-full object-cover ring-4 ring-brand-500 animate-pulse"
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuBTJbfoo857RVKaGywYyh3fK-1nXeYe2SyVKvDszKzkKynf7d5YPNvCcalF1AbXoUf8F5E1Y3H5LRUUwoH0kFcJDL3p1y_AgNr--EKqX6aGHwVI-wEcqoUbwRfoUawEqZ2AGzByUSdwENr1ozvUZFN4dsehh96omVS9YSd8MN6j36_IpHWWPo6CGwEGSz62JLOgc1jMHptbY7y8KNJCnTyZHmXr82Y6PHtQbZQ2"
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full text-center flex flex-col items-center">
+            <div className="relative mb-4 w-full">
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                className="w-full h-48 rounded-2xl bg-slate-900 object-cover"
               />
-              <span className="absolute bottom-0 right-1 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-white text-xs">
-                <i className="fa-solid fa-video"></i>
-              </span>
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className="w-24 h-24 rounded-xl bg-slate-800 object-cover absolute bottom-2 right-2 border-2 border-white"
+              />
             </div>
             <h3 className="text-lg font-bold text-slate-800">Đang gọi Video HD an toàn...</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Kết nối mã hóa đầu cuối với {activePartner}
+              Kết nối WebRTC P2P mã hóa đầu cuối với {activePartner}
             </p>
             <div className="flex items-center gap-4 mt-6">
               <button
-                onClick={() => setIsVideoModalOpen(false)}
+                onClick={endVideoCall}
                 className="w-12 h-12 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
                 title="Dừng cuộc gọi"
               >
                 <i className="fa-solid fa-phone-slash"></i>
               </button>
               <button
-                onClick={() => {
-                  showToast("Đã bật bộ lọc làm đẹp Soft Glow HD!");
-                }}
-                className="w-12 h-12 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition cursor-pointer"
-                title="Bật hiệu ứng Soft Glow"
+                onClick={() => setGiftModalOpen(true)}
+                className="w-12 h-12 rounded-full bg-rose-100 hover:bg-rose-200 text-brand-600 flex items-center justify-center transition cursor-pointer"
+                title="Tặng quà trong cuộc gọi"
               >
-                <i className="fa-solid fa-wand-magic-sparkles"></i>
+                <i className="fa-solid fa-gift"></i>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Gift Picker Modal (UC18) */}
+      {giftModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-800">
+                Tặng quà cho {activePartner}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setGiftModalOpen(false)}
+                className="p-1.5 rounded-full bg-slate-100 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {gifts.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => handleSendGift(g)}
+                  className="p-3 rounded-2xl border border-rose-100 bg-rose-50/40 hover:bg-rose-50 text-left space-y-1 cursor-pointer transition"
+                >
+                  <p className="text-xs font-bold text-slate-800">{g.tenVatPham}</p>
+                  <p className="text-xs font-extrabold text-brand-600">{g.giaXu} Xu</p>
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -222,11 +766,19 @@ export default function NhanTinPage() {
               <i className="fa-regular fa-bell text-base"></i>
               <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-600 rounded-full"></span>
             </button>
-            <Link href="/ho-so" className="relative cursor-pointer" title="Mai Lan - Gói Cao cấp">
+            <Link
+              href="/ho-so"
+              className="relative cursor-pointer"
+              title={currentUser?.hoTen || "Hồ sơ cá nhân"}
+            >
               <img
-                alt="Mai Lan Avatar"
+                alt={currentUser?.hoTen || "Avatar"}
                 className="w-10 h-10 rounded-full object-cover ring-2 ring-brand-500/30"
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuAFRGXWVRDw6Y9rXHg5yz6IEXBs9Ta7rBGlNxakHNvwKXLB7Qq51njLec3yY5CLymV5d1S7xwej3luhNLdb1_a-VTj4Ll531-TQxYvylzG7ia86dmmAkxsHApiSyOrcq0c6gMss_KeynbvDnibVJf5oqtS3KXWg1UzzBMx8RWmzt5X1kDihHx7IcEUxXk1F4M05RdvUfPmFGaYMqFRbB6EWrxarWkOnVsf1D8zk"
+                src={resolveMediaUrl(currentUser?.anhDaiDien) || DEFAULT_AVATAR_URL}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = DEFAULT_AVATAR_URL;
+                }}
               />
               <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full"></span>
             </Link>
@@ -263,6 +815,8 @@ export default function NhanTinPage() {
                 className="w-full bg-slate-50 border border-slate-200/80 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500 focus:bg-white transition"
                 placeholder="Tìm bạn ghép đôi, tin nhắn..."
                 type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
           </div>
@@ -389,158 +943,69 @@ export default function NhanTinPage() {
             </div>
           </div>
 
-          {/* Conversation List */}
+          {/* Conversation List (Real Matches + Streak) */}
           <div className="flex-1 overflow-y-auto px-2 space-y-1">
-            {/* Conversation 1: Minh Thư */}
-            <div
-              onClick={() => setActivePartner("Minh Thư")}
-              className={`flex items-center p-2.5 rounded-2xl cursor-pointer transition ${
-                activePartner === "Minh Thư"
-                  ? "bg-rose-50/90 border border-rose-200/80"
-                  : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="relative shrink-0 mr-3">
-                <img
-                  alt="Minh Thư"
-                  className="w-12 h-12 rounded-full object-cover ring-2 ring-brand-500"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuBTJbfoo857RVKaGywYyh3fK-1nXeYe2SyVKvDszKzkKynf7d5YPNvCcalF1AbXoUf8F5E1Y3H5LRUUwoH0kFcJDL3p1y_AgNr--EKqX6aGHwVI-wEcqoUbwRfoUawEqZ2AGzByUSdwENr1ozvUZFN4dsehh96omVS9YSd8MN6j36_IpHWWPo6CGwEGSz62JLOgc1jMHptbY7y8KNJCnTyZHmXr82Y6PHtQbZQ2"
-                />
-                <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+            {matches.length > 0 ? (
+              matches
+                .filter(
+                  (m) =>
+                    !searchTerm.trim() ||
+                    m.partnerName.toLowerCase().includes(searchTerm.toLowerCase())
+                )
+                .map((m) => {
+                  const isActive = m.matchId === activeMatchId;
+                  const isOnline = onlineUserIds.includes(m.partnerId);
+                  return (
+                    <div
+                      key={m.matchId}
+                      onClick={() => {
+                        setActiveMatchId(m.matchId);
+                        setActivePartner(m.partnerName);
+                      }}
+                      className={`flex items-center p-2.5 rounded-2xl cursor-pointer transition ${
+                        isActive
+                          ? "bg-rose-50/90 border border-rose-200/80"
+                          : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="relative shrink-0 mr-3">
+                        <img
+                          alt={m.partnerName}
+                          className="w-12 h-12 rounded-full object-cover ring-2 ring-brand-500/40"
+                          src={resolveMediaUrl(m.partnerAvatar) || DEFAULT_AVATAR_URL}
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = DEFAULT_AVATAR_URL;
+                          }}
+                        />
+                        <span
+                          className={`absolute bottom-0 right-0 w-3.5 h-3.5 border-2 border-white rounded-full ${
+                            isOnline ? "bg-emerald-500" : "bg-slate-300"
+                          }`}
+                        ></span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between mb-0.5">
+                          <h3 className="text-xs font-bold text-slate-800 truncate">
+                            {m.partnerName}, {m.partnerAge}
+                          </h3>
+                          <span className="text-[10px] text-amber-600 font-bold">
+                            🔥 {m.soNgayChuoi}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {m.partnerMbti ? `${m.partnerMbti} • ` : ""}
+                          {isOnline ? "Đang trực tuyến" : "Ngoại tuyến"}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+            ) : (
+              <div className="p-4 text-center text-xs text-slate-500">
+                Đăng nhập để xem danh sách tương hợp thật của bạn.
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-0.5">
-                  <h3 className="text-xs font-bold text-slate-800 truncate">Minh Thư, 25</h3>
-                  <span className="text-[10px] text-brand-600 font-semibold flex items-center">
-                    <i className="fa-regular fa-clock text-[9px] mr-1"></i>1 phút
-                  </span>
-                </div>
-                <p className="text-[11px] text-brand-600 font-medium truncate flex items-center">
-                  <i className="fa-regular fa-image mr-1"></i>Đã gửi 1 ảnh &amp; địa điểm
-                </p>
-              </div>
-              <div className="ml-2 flex flex-col items-end shrink-0">
-                <span className="w-2.5 h-2.5 bg-brand-600 rounded-full mb-1"></span>
-                <span className="text-[10px] font-bold text-brand-600">98%</span>
-              </div>
-            </div>
-
-            {/* Conversation 2: Linh Đan */}
-            <div
-              onClick={() => setActivePartner("Linh Đan")}
-              className={`flex items-center p-2.5 rounded-2xl cursor-pointer transition ${
-                activePartner === "Linh Đan"
-                  ? "bg-rose-50/90 border border-rose-200/80"
-                  : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="relative shrink-0 mr-3">
-                <img
-                  alt="Linh Đan"
-                  className="w-12 h-12 rounded-full object-cover"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuAZklDp-whvjk0ks2SqJj7Y2ZxRU3bLSvdA5UmrK6Bc5_yT5bS2ip4kbn7L6NC4fBk-w58RlHwg-a0miwlhMljF57SHKkYVaDm0PyanVQ96Bc5k78WSJ-wx3bFyTAKxmwrQpInaUKS2M9mdWnxzw_g3QQmXdEp5Mr5OP3rRikDtnyqLlHqOsU6Gdzg4efQYansCmdal0ETrTOhZhhWu4AI8fYrwb0HkAL2vV5Er"
-                />
-                <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-white rounded-full"></span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-0.5">
-                  <h3 className="text-xs font-semibold text-slate-800 truncate">Linh Đan, 24</h3>
-                  <span className="text-[10px] text-slate-400">18:42</span>
-                </div>
-                <p className="text-[11px] text-slate-500 truncate">Mình cũng rất thích gu âm nhạc n...</p>
-              </div>
-              <div className="ml-2 flex flex-col items-end shrink-0">
-                <span className="w-4 h-4 bg-brand-600 text-white rounded-full text-[9px] font-bold flex items-center justify-center mb-1">
-                  2
-                </span>
-                <span className="text-[10px] font-medium text-slate-400">94%</span>
-              </div>
-            </div>
-
-            {/* Conversation 3: Hoàng Nam */}
-            <div
-              onClick={() => setActivePartner("Hoàng Nam")}
-              className={`flex items-center p-2.5 rounded-2xl cursor-pointer transition ${
-                activePartner === "Hoàng Nam"
-                  ? "bg-rose-50/90 border border-rose-200/80"
-                  : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="relative shrink-0 mr-3">
-                <img
-                  alt="Hoàng Nam"
-                  className="w-12 h-12 rounded-full object-cover"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCbPSd0jho0TxNqYelJUW2R5KGxEAyqbrCDBbTD4rfm0UA4WDetng8BskZmRolXXFsagqYb1ajFSJf_7aXNlneMNZ0kOKK-nNN5IMv873q55ZDTDmK8HdPMYzhSJA16ON4vKLZDU-qBuMSC7CIkoXeusdedEl-N5ZxreHXicNj1HFfk0hFevt5KWGhoIU8Ba9vEloIMJBh8eyf8cd_1YEaIoaWwiKf6VwOFmi4A"
-                />
-                <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-slate-300 border-2 border-white rounded-full"></span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-0.5">
-                  <h3 className="text-xs font-semibold text-slate-800 truncate">Hoàng Nam, 27</h3>
-                  <span className="text-[10px] text-slate-400">Hôm qua</span>
-                </div>
-                <p className="text-[11px] text-slate-500 truncate">Rất vui được kết nối cùng bạn!</p>
-              </div>
-              <div className="ml-2 flex flex-col items-end shrink-0">
-                <span className="text-[10px] font-medium text-slate-400">89%</span>
-              </div>
-            </div>
-
-            {/* Conversation 4: Khánh Vy */}
-            <div
-              onClick={() => setActivePartner("Khánh Vy")}
-              className={`flex items-center p-2.5 rounded-2xl cursor-pointer transition ${
-                activePartner === "Khánh Vy"
-                  ? "bg-rose-50/90 border border-rose-200/80"
-                  : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="relative shrink-0 mr-3">
-                <img
-                  alt="Khánh Vy"
-                  className="w-12 h-12 rounded-full object-cover"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuBrDX2TzpvaY5fKaIFhYj2WtWhKeRsZU9_o0lrKLmZ1BkDlw2ClQgqxDt5UyTjsKbCTsi4CSu0OaAeDOMeEYXdTAXNmT8ZAdvV8Y06_HPcJ7nIfTfL6qfTD41ae7uWc1PJru5g7grPrR-et1zilFCinofeVUJGibimaByQonw_VMDo4M9kj2gj8GzMpn_BAmUkDZyM6ShdXRTkkHJGuaX_66k0Uvc12rUTci7-N"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-0.5">
-                  <h3 className="text-xs font-semibold text-slate-800 truncate">Khánh Vy, 26</h3>
-                  <span className="text-[10px] text-slate-400">Thứ 3</span>
-                </div>
-                <p className="text-[11px] text-slate-500 truncate">Bạn đã từng đi hội chợ sách ở...</p>
-              </div>
-              <div className="ml-2 flex flex-col items-end shrink-0">
-                <span className="text-[10px] font-medium text-slate-400">92%</span>
-              </div>
-            </div>
-
-            {/* Conversation 5: Quốc Bảo */}
-            <div
-              onClick={() => setActivePartner("Quốc Bảo")}
-              className={`flex items-center p-2.5 rounded-2xl cursor-pointer transition ${
-                activePartner === "Quốc Bảo"
-                  ? "bg-rose-50/90 border border-rose-200/80"
-                  : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="relative shrink-0 mr-3">
-                <img
-                  alt="Quốc Bảo"
-                  className="w-12 h-12 rounded-full object-cover"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuBMCChkl8H843m5XJcvr5dIcpYhZLVkqgadhdUYAzFwVX26xBIoF094joWpdovRXmvhiYKUQT5hJpW_o9R5Npcb7JBC-NW-eCCc-UxDWOGfu1VUJN480TdK4BfYIdZBRSzyaaYa--Fy9OReGv4ML-blF9iIChuJHdHEBiNbT01JCOOeC0Ki_oQ0fQGcTuI4DObo03s4jGnJeHSXJfd7NmH2vLBhD1OSCjDWbKZK"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-0.5">
-                  <h3 className="text-xs font-semibold text-slate-800 truncate">Quốc Bảo, 28</h3>
-                  <span className="text-[10px] text-slate-400">20/02</span>
-                </div>
-                <p className="text-[11px] text-slate-500 truncate">Chúc Lan một tuần mới ngập tràn...</p>
-              </div>
-              <div className="ml-2 flex flex-col items-end shrink-0">
-                <span className="text-[10px] font-medium text-slate-400">86%</span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Encryption Security Footer */}
@@ -564,33 +1029,52 @@ export default function NhanTinPage() {
                 <img
                   alt={activePartner}
                   className="w-10 h-10 rounded-full object-cover ring-2 ring-rose-200"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCU0rynrsHk1aubQG9vmlNsfbnfC-7iNfBuUKNI-InLdRst18FhJzprriCK9H1hXjcdJgPL0mleJBXgjPgEV_GXLMRH6c3StcQuYL83HhfG6ZU0xvUJgoiV7ocJNZejPIUrHdfuza84XQih-DZD0vskoLLo2p_VQgru8wSEcNAcnM3EACHUiy22f--f9jNUJ4tVSF5rttmoeZbpz4Fq5CLi24Pekd-kvT9qeFnq"
+                  src={resolveMediaUrl(activeMatch?.partnerAvatar) || DEFAULT_AVATAR_URL}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = DEFAULT_AVATAR_URL;
+                  }}
                 />
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
               </div>
               <div>
                 <div className="flex items-center space-x-2">
-                  <h2 className="text-sm font-bold text-slate-800">{activePartner}, 25</h2>
+                  <h2 className="text-sm font-bold text-slate-800">
+                    {activePartner}{activeMatch ? `, ${activeMatch.partnerAge}` : ""}
+                  </h2>
                   <i className="fa-solid fa-circle-check text-brand-600 text-xs"></i>
                   <span className="text-[11px] font-semibold text-brand-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
-                    98% Tâm giao
+                    🔥 {activeMatch?.soNgayChuoi ?? 0} ngày chuỗi
                   </span>
                 </div>
                 <div className="flex items-center space-x-2 text-[11px] text-slate-400">
-                  <span className="flex items-center text-emerald-600 font-medium">
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full mr-1"></span>
-                    Đang trực tuyến
+                  <span
+                    className={`flex items-center font-medium ${
+                      activePartnerOnline ? "text-emerald-600" : "text-slate-400"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full mr-1 ${
+                        activePartnerOnline ? "bg-emerald-500" : "bg-slate-400"
+                      }`}
+                    ></span>
+                    {activePartnerOnline ? "Đang trực tuyến" : "Ngoại tuyến"}
                   </span>
                   <span>•</span>
-                  <span>Thiết kế kiến trúc</span>
-                  <span>•</span>
-                  <span>Ba Đình, Hà Nội</span>
+                  <span>{activeMatch?.partnerMbti || "Amoura Match"}</span>
                 </div>
               </div>
             </div>
             <div className="flex items-center space-x-2">
               <button
-                onClick={() => setIsVideoModalOpen(true)}
+                onClick={() => setGiftModalOpen(true)}
+                className="flex items-center space-x-1.5 bg-rose-50 hover:bg-rose-100 text-brand-600 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer"
+              >
+                <i className="fa-solid fa-gift text-xs"></i>
+                <span>Tặng quà</span>
+              </button>
+              <button
+                onClick={startVideoCall}
                 className="flex items-center space-x-1.5 bg-brand-600 hover:bg-brand-700 text-white px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-sm shadow-brand-600/20 transition cursor-pointer"
               >
                 <i className="fa-solid fa-video text-xs"></i>
@@ -622,26 +1106,30 @@ export default function NhanTinPage() {
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 block">
-                    GỢI Ý CHỦ ĐỀ HÒA HỢP
+                    TRỢ LÝ PHÁ BĂNG • {currentIcebreaker.phanLoai}
                   </span>
                   <p className="text-xs text-slate-600 italic font-normal line-clamp-1">
-                    &quot;Nếu cuối tuần này mình đi cà phê, bạn thích rooftop ngắm hoàng hôn hay quán sân vườn yên tĩnh?&quot;
+                    &quot;{currentIcebreaker.noiDung}&quot;
                   </p>
                 </div>
               </div>
               <div className="flex items-center space-x-2 shrink-0 ml-3">
                 <button
                   onClick={() =>
-                    handleSendMessage(
-                      "Nếu cuối tuần này mình đi cà phê, bạn thích rooftop ngắm hoàng hôn hay quán sân vườn yên tĩnh?"
-                    )
+                    handleSendMessage(currentIcebreaker.noiDung, {
+                      loaiTinNhan: "ICEBREAKER",
+                      idChuDe: currentIcebreaker.id,
+                    })
                   }
                   className="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
                 >
                   Gửi câu này
                 </button>
                 <button
-                  onClick={() => showToast("Đã làm mới gợi ý phá băng")}
+                  onClick={() => {
+                    setIceIdx((idx) => idx + 1);
+                    showToast("Đã đổi chủ đề phá băng mới");
+                  }}
                   className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
                 >
                   <i className="fa-solid fa-rotate text-xs"></i>
@@ -699,11 +1187,36 @@ export default function NhanTinPage() {
                 <div key={m.id} className="flex items-end justify-end space-x-2 max-w-xl ml-auto">
                   <div className="flex flex-col items-end">
                     <div className="bg-brand-600 text-white text-xs rounded-2xl rounded-tr-sm p-3.5 leading-relaxed shadow-sm">
-                      {m.text}
+                      {m.isImage && m.imageUrl ? (
+                        <img
+                          src={m.imageUrl}
+                          alt="Chat"
+                          className="rounded-xl max-h-48 object-cover"
+                        />
+                      ) : (
+                        m.text
+                      )}
                     </div>
-                    <div className="flex items-center space-x-1 mt-1 mr-1">
+                    <div className="flex items-center space-x-2 mt-1 mr-1">
                       <span className="text-[10px] text-slate-400">{m.time}</span>
-                      <i className="fa-solid fa-check-double text-[10px] text-brand-600"></i>
+                      {m.failed && (
+                        <button
+                          type="button"
+                          onClick={() => handleRetryMessage(m)}
+                          className="text-[10px] font-bold text-rose-600 underline cursor-pointer"
+                        >
+                          Gửi lại (Retry)
+                        </button>
+                      )}
+                      {!m.failed && (
+                        <span className="text-[10px] text-brand-600 font-semibold">
+                          {m.trangThai === "READ"
+                            ? "Đã xem"
+                            : m.trangThai === "DELIVERED"
+                            ? "Đã nhận"
+                            : "Đã gửi"}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -743,21 +1256,25 @@ export default function NhanTinPage() {
               className="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-2xl p-1.5 px-3 focus-within:ring-2 focus-within:ring-brand-500/20 focus-within:border-brand-500 focus-within:bg-white transition"
             >
               <div className="flex items-center space-x-1 text-slate-400">
-                <button
-                  type="button"
-                  onClick={() => showToast("Đã chọn thư viện ảnh")}
+                <label
                   className="p-1.5 hover:text-brand-600 transition cursor-pointer"
                   title="Gửi ảnh"
                 >
                   <i className="fa-regular fa-image text-sm"></i>
-                </button>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleUploadChatImage}
+                    className="hidden"
+                  />
+                </label>
                 <button
                   type="button"
-                  onClick={() => showToast("Đang ghi âm giọng nói...")}
+                  onClick={() => setGiftModalOpen(true)}
                   className="p-1.5 hover:text-brand-600 transition cursor-pointer"
-                  title="Gửi ghi âm"
+                  title="Tặng quà ảo"
                 >
-                  <i className="fa-solid fa-microphone text-sm"></i>
+                  <i className="fa-solid fa-gift text-sm"></i>
                 </button>
                 <button
                   type="button"
@@ -804,7 +1321,11 @@ export default function NhanTinPage() {
                 <img
                   alt={activePartner}
                   className="w-20 h-20 rounded-full object-cover"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuClX6yzZsZSd5jTB6DPunLnN-BmSriZjdiYU4A0VNm9nmBv4N_vyRwWT499oMyeuBufeEHs2t9MKi4Bfhyr-US9ytrP4phzobywCoElxMv131sjUlc-opcQZ5G0bTv-7Pt6VqNH3kB1y_ZI097tzxBvhommWO7JrcSY65UapLtGVWvqBJWSyBzhQGcP8mo1acd09F8RjizXC_gg-4yHFMJnwE-rggFsLo4p6U9e"
+                  src={resolveMediaUrl(activeMatch?.partnerAvatar) || DEFAULT_AVATAR_URL}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = DEFAULT_AVATAR_URL;
+                  }}
                 />
               </div>
               <span className="absolute bottom-1 right-1 w-5 h-5 bg-brand-600 text-white rounded-full flex items-center justify-center ring-2 ring-white text-[10px]">
@@ -889,63 +1410,45 @@ export default function NhanTinPage() {
               </a>
             </div>
             <div className="space-y-2">
-              <div
-                onClick={() =>
-                  handleSendMessage("Bạn có muốn cùng đi Triển Lãm Gốm Mộc ở Phố Tràng Tiền không? 🍵")
-                }
-                className="flex items-center p-2 rounded-xl bg-slate-50 border border-slate-200/70 hover:bg-rose-50/50 hover:border-rose-200 transition cursor-pointer group"
-              >
-                <img
-                  alt="Triển Lãm Gốm Mộc"
-                  className="w-11 h-11 rounded-lg object-cover mr-2.5 shrink-0"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuAUDHJ07n4lJEmDfdonaZIX0IoeiwslbCGs6EsvolM2KA-fwZTtjmN45U6I_fr4pw1islG9O2LEMFdiombif9JQQm5SfdTU_VYewmFXIm9uXxzqzkqgey4zvV9JXxWRKWtPdvzZ4gXH1xLgD_zDNp2pczZdp-whXD3PGasP_gyGglrovm4ICpUwxlAkHeLyLQwgH-QixLxeMbb-af3jNFfUX0hoP26_6EEQePsJ"
-                />
-                <div className="flex-1 min-w-0">
-                  <h5 className="text-xs font-bold text-slate-800 truncate group-hover:text-brand-600 transition">
-                    Triển Lãm Gốm Mộc
-                  </h5>
-                  <p className="text-[10px] text-slate-500 truncate">Phố Tràng Tiền • Hoàn Kiếm</p>
-                  <span className="text-[10px] font-semibold text-brand-600 flex items-center mt-0.5">
-                    Mời đến đây <i className="fa-solid fa-arrow-right text-[8px] ml-1"></i>
-                  </span>
+              {datePlaces.slice(0, 3).map((dp) => (
+                <div
+                  key={dp.id}
+                  onClick={() =>
+                    handleSendMessage(
+                      `Gợi ý hẹn hò: ${dp.tenDiaDiem} (${dp.diaChi})`,
+                      { loaiTinNhan: "DATE_PLACE", idDiaDiem: dp.id }
+                    )
+                  }
+                  className="flex items-center p-2 rounded-xl bg-slate-50 border border-slate-200/70 hover:bg-rose-50/50 hover:border-rose-200 transition cursor-pointer group"
+                >
+                  <div className="w-11 h-11 rounded-lg bg-rose-100 text-brand-600 flex items-center justify-center mr-2.5 shrink-0">
+                    <i className="fa-solid fa-location-dot"></i>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h5 className="text-xs font-bold text-slate-800 truncate group-hover:text-brand-600 transition">
+                      {dp.tenDiaDiem}
+                    </h5>
+                    <p className="text-[10px] text-slate-500 truncate">{dp.diaChi}</p>
+                    <span className="text-[10px] font-semibold text-brand-600 flex items-center mt-0.5">
+                      Mời đến đây <i className="fa-solid fa-arrow-right text-[8px] ml-1"></i>
+                    </span>
+                  </div>
                 </div>
-              </div>
-
-              <div
-                onClick={() =>
-                  handleSendMessage("Cuối tuần này mình ghé Góc Sách & Trà Thảo Mộc ở Quán Thánh nhé?")
-                }
-                className="flex items-center p-2 rounded-xl bg-slate-50 border border-slate-200/70 hover:bg-rose-50/50 hover:border-rose-200 transition cursor-pointer group"
-              >
-                <img
-                  alt="Góc Sách & Trà Thảo Mộc"
-                  className="w-11 h-11 rounded-lg object-cover mr-2.5 shrink-0"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuDIWXOyKl6iwJFx1SscwVb_O13lO8gOWF0txuZICFd5UelnH_9vMAAftmEBMdNmrmXiVGI5B56Io5eje5ZZQpMXlHbq2WlwWO5FiZiSi3cctWkYOwuDKICg3zkyKXMfgoVkQMd9PokV0bMIcvkeXDsKWYKZ6OpQRGPYKTxSLFvmXyadzmiGfiuaJEeZwNTmgNz0W5QoGLIMwkbMn53omLit-OWQGVQMecJ0YTtp"
-                />
-                <div className="flex-1 min-w-0">
-                  <h5 className="text-xs font-bold text-slate-800 truncate group-hover:text-brand-600 transition">
-                    Góc Sách &amp; Trà Thảo Mộc
-                  </h5>
-                  <p className="text-[10px] text-slate-500 truncate">Quán Thánh • Ba Đình</p>
-                  <span className="text-[10px] font-semibold text-brand-600 flex items-center mt-0.5">
-                    Mời đến đây <i className="fa-solid fa-arrow-right text-[8px] ml-1"></i>
-                  </span>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
 
           {/* Action Buttons */}
           <div className="p-5 pt-3 mt-auto space-y-2">
             <button
-              onClick={() => showToast("Đã mở mẫu báo cáo bảo vệ cộng đồng")}
+              onClick={handleReportPartner}
               className="w-full py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer"
             >
               <i className="fa-regular fa-flag text-xs text-slate-400"></i>
               <span>Báo cáo hành vi không phù hợp</span>
             </button>
             <button
-              onClick={() => showToast(`Đã hủy tương hợp với ${activePartner}`)}
+              onClick={handleUnmatch}
               className="w-full py-2 bg-rose-50 hover:bg-rose-100/70 border border-rose-200/60 text-brand-700 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer"
             >
               <i className="fa-solid fa-heart-crack text-xs text-brand-600"></i>

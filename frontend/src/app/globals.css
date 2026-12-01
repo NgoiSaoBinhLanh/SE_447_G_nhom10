@@ -64,6 +64,24 @@
   --color-romanticCard: #FFFFFF;
   --color-accentPeach: #FFF3EE;
 
+  /* Amoura Auth & MBTI tokens */
+  --color-amoura-charcoal: #1F1F24;
+  --color-amoura-muted: #6B6A72;
+  --color-amoura-bg: #FFF7F7;
+  --color-amoura-input: #F7EFEF;
+  --color-amoura-primary: #C81E4A;
+  --color-amoura-coral: #FF6B6B;
+  --color-amoura-roseBorder: #F2DFDF;
+  --color-brand-berry: #C81E4A;
+  --color-brand-coral: #FF6B6B;
+  --color-brand-darkBerry: #b83253;
+  --color-brand-pastel: #FDECEF;
+  --color-brand-bg: #FDF7F8;
+  --color-brand-surface: #FFFFFF;
+  --color-brand-border: #F3E6E8;
+  --color-brand-charcoal: #1F1F24;
+  --color-brand-muted: #6B6A72;
+
   /* Spacing */
   --spacing-gutter-desktop: 1.5rem;
   --spacing-margin: 1rem;
@@ -125,3 +143,34 @@
 .text-body-lg { font-size: 17px; line-height: 26px; letter-spacing: -0.005em; font-weight: 400; }
 .text-body-md { font-size: 15px; line-height: 22px; letter-spacing: 0em; font-weight: 400; }
 .text-body-sm { font-size: 13px; line-height: 18px; letter-spacing: 0.005em; font-weight: 400; }
+
+/* Shared Amoura Utility Classes */
+.radial-ambient {
+  background: radial-gradient(circle at 50% 25%, rgba(255, 182, 193, 0.38) 0%, rgba(255, 228, 230, 0.25) 45%, rgba(255, 247, 247, 0) 75%);
+}
+.gradient-btn {
+  background: linear-gradient(135deg, #C81E4A 0%, #FF6B6B 100%);
+}
+.gradient-btn:hover {
+  background: linear-gradient(135deg, #b3163f 0%, #fa5c5c 100%);
+}
+.gradient-text {
+  background: linear-gradient(135deg, #C81E4A 0%, #FF6B6B 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.shadow-card {
+  box-shadow: 0 20px 50px -12px rgba(200, 30, 74, 0.08), 0 8px 24px -4px rgba(0, 0, 0, 0.04);
+}
+.shadow-float {
+  box-shadow: 0 12px 32px -4px rgba(200, 30, 74, 0.07);
+}
+.shadow-glow {
+  box-shadow: 0 10px 25px -5px rgba(200, 30, 74, 0.35);
+}
+.shadow-soft {
+  box-shadow: 0 4px 20px -2px rgba(200, 30, 74, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
+}
+.shadow-elevated {
+  box-shadow: 0 12px 30px -4px rgba(200, 30, 74, 0.1), 0 4px 10px -2px rgba(0, 0, 0, 0.04);
+}

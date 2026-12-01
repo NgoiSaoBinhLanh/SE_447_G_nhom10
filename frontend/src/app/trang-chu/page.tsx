@@ -1,19 +1,72 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  ApiClientError,
+  apiFetch,
+  clearAuthSession,
+  DEFAULT_AVATAR_URL,
+  getAccessToken,
+  getStoredUser,
+  resolveMediaUrl,
+  updateStoredUser,
+  uploadMedia,
+  type StoredUser,
+} from "@/lib/api";
+
+interface CommentItem {
+  id: number;
+  idBaiViet: number;
+  idTaiKhoan: number;
+  authorName: string;
+  authorAvatar: string | null;
+  noiDung: string;
+  thoiGian: string;
+}
+
+interface FeedPostItem {
+  id: number;
+  idTaiKhoan: number;
+  authorName: string;
+  authorAge: number | null;
+  authorAvatar: string | null;
+  authorKyc: string;
+  authorMbti: string | null;
+  noiDung: string | null;
+  hinhAnh: string | null;
+  trangThai: string;
+  ngayDang: string;
+  likeCount: number;
+  commentCount: number;
+  likedByMe: boolean;
+  comments: CommentItem[];
+}
+
+interface SuggestionItem {
+  id: number;
+  hoTen: string;
+  tuoi: number;
+  anhDaiDien: string | null;
+  matchScore: number;
+  distanceLabel: string;
+  mbti: string | null;
+}
 
 export default function TrangChuPage() {
   const router = useRouter();
+  const [currentUser, setCurrentUser] = useState<StoredUser | null>(null);
   const [activeTab, setActiveTab] = useState("Dành cho bạn");
   const [postText, setPostText] = useState("");
-  const [likePost1, setLikePost1] = useState(false);
-  const [likeCount1, setLikeCount1] = useState(42);
-  const [likePost2, setLikePost2] = useState(false);
-  const [likeCount2, setLikeCount2] = useState(28);
+  const [postImageUrl, setPostImageUrl] = useState<string | null>(null);
+  const [postVisibility, setPostVisibility] = useState<"PUBLIC" | "FRIENDS" | "PRIVATE">("PUBLIC");
+  const [feedPosts, setFeedPosts] = useState<FeedPostItem[]>([]);
+  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [commentInputs, setCommentInputs] = useState<Record<number, string>>({});
+  const [openComments, setOpenComments] = useState<Record<number, boolean>>({});
+  const [postError, setPostError] = useState<string | null>(null);
   const [likedSuggestions, setLikedSuggestions] = useState<Record<string, boolean>>({});
-  const [posts, setPosts] = useState<Array<{ id: number; text: string; time: string }>>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -21,28 +74,173 @@ export default function TrangChuPage() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleCreatePost = () => {
-    if (!postText.trim()) return;
-    setPosts([
-      {
-        id: Date.now(),
-        text: postText,
-        time: "Vừa xong",
-      },
-      ...posts,
-    ]);
-    setPostText("");
-    showToast("Đã chia sẻ khoảnh khắc thành công!");
+  const loadFeed = useCallback(async (tabLabel: string) => {
+    const tabParam =
+      tabLabel === "Đang theo dõi" ? "friends" : tabLabel === "Bài của tôi" ? "mine" : "all";
+    try {
+      const data = await apiFetch<FeedPostItem[]>(`/posts/feed?tab=${tabParam}`);
+      setFeedPosts(data);
+    } catch {
+      // Unauthenticated preview keeps sample cards
+    }
+  }, []);
+
+  useEffect(() => {
+    setCurrentUser(getStoredUser());
+    if (getAccessToken()) {
+      apiFetch<{
+        hoTen?: string;
+        anhDaiDien?: string | null;
+        trangThaiKyc?: string;
+        soDuXu?: number | null;
+      }>("/profile/me")
+        .then((p) => {
+          updateStoredUser({
+            ...(p.hoTen ? { hoTen: p.hoTen } : {}),
+            anhDaiDien: p.anhDaiDien ?? null,
+            ...(p.trangThaiKyc ? { trangThaiKyc: p.trangThaiKyc } : {}),
+            ...(typeof p.soDuXu === "number" ? { soDuXu: p.soDuXu } : {}),
+          });
+          setCurrentUser(getStoredUser());
+        })
+        .catch(() => {});
+    }
+    void loadFeed(activeTab);
+    apiFetch<{ candidates: SuggestionItem[] }>("/discovery")
+      .then((res) => setSuggestions((res.candidates || []).slice(0, 4)))
+      .catch(() => {});
+  }, [activeTab, loadFeed]);
+
+  const handleImagePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPostError(null);
+    try {
+      const url = await uploadMedia(file, "posts");
+      setPostImageUrl(url);
+      showToast("Đã đính kèm ảnh vào bài viết!");
+    } catch (err) {
+      setPostError(err instanceof ApiClientError ? err.message : "Không thể tải ảnh lên.");
+    }
   };
 
-  const toggleSuggestionLike = (name: string) => {
-    setLikedSuggestions((prev) => {
-      const nextState = !prev[name];
-      if (nextState) {
-        showToast(`Đã gửi rung động tới ${name}!`);
-      }
-      return { ...prev, [name]: nextState };
-    });
+  const handleCreatePost = async () => {
+    setPostError(null);
+    if (!postText.trim() && !postImageUrl) {
+      setPostError("Vui lòng nhập nội dung hoặc chọn ảnh để đăng bài.");
+      return;
+    }
+    try {
+      const created = await apiFetch<FeedPostItem>("/posts", {
+        method: "POST",
+        body: JSON.stringify({
+          noiDung: postText.trim() || undefined,
+          hinhAnh: postImageUrl || undefined,
+          trangThai: postVisibility,
+        }),
+      });
+      setFeedPosts((prev) => [created, ...prev]);
+      setPostText("");
+      setPostImageUrl(null);
+      showToast("Đã chia sẻ khoảnh khắc thành công!");
+    } catch (err) {
+      setPostError(
+        err instanceof ApiClientError ? err.message : "Đăng bài viết thất bại."
+      );
+    }
+  };
+
+  const handleToggleLike = async (postId: number) => {
+    try {
+      const res = await apiFetch<{ liked: boolean; likeCount: number }>(
+        `/posts/${postId}/like`,
+        { method: "POST" }
+      );
+      setFeedPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, likedByMe: res.liked, likeCount: res.likeCount }
+            : p
+        )
+      );
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không thể thả tim bài viết.");
+    }
+  };
+
+  const handleSendComment = async (postId: number) => {
+    const text = (commentInputs[postId] || "").trim();
+    if (!text) return;
+    try {
+      const res = await apiFetch<{ comment: CommentItem; commentCount: number }>(
+        `/posts/${postId}/comments`,
+        {
+          method: "POST",
+          body: JSON.stringify({ noiDung: text }),
+        }
+      );
+      setFeedPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                commentCount: res.commentCount,
+                comments: [...p.comments, res.comment],
+              }
+            : p
+        )
+      );
+      setCommentInputs((prev) => ({ ...prev, [postId]: "" }));
+    } catch (err) {
+      showToast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Bình luận vi phạm tiêu chuẩn cộng đồng."
+      );
+    }
+  };
+
+  const handleReportPost = async (postId: number) => {
+    try {
+      await apiFetch("/reports", {
+        method: "POST",
+        body: JSON.stringify({
+          loaiDoiTuong: "POST",
+          idDoiTuongViPham: postId,
+          lyDo: "Nội dung bài viết không phù hợp",
+        }),
+      });
+      showToast("Đã gửi báo cáo bài viết tới Quản trị viên!");
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không thể báo cáo bài viết.");
+    }
+  };
+
+  const toggleSuggestionLike = async (item: SuggestionItem) => {
+    try {
+      const res = await apiFetch<{ matched: boolean; message: string }>(
+        "/discovery/swipe",
+        {
+          method: "POST",
+          body: JSON.stringify({ targetUserId: item.id, isLike: true }),
+        }
+      );
+      setLikedSuggestions((prev) => ({ ...prev, [item.hoTen]: true }));
+      showToast(res.matched ? `It's a Match với ${item.hoTen}!` : res.message);
+    } catch {
+      setLikedSuggestions((prev) => ({ ...prev, [item.hoTen]: !prev[item.hoTen] }));
+      showToast(`Đã gửi rung động tới ${item.hoTen}!`);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await apiFetch("/auth/logout", { method: "POST" });
+    } catch {
+      // ignore
+    }
+    clearAuthSession();
+    router.push("/dang-nhap");
   };
 
   return (
@@ -222,7 +420,7 @@ export default function TrangChuPage() {
 
                   <Link
                     className="flex items-center justify-between px-4 py-3 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container font-semibold text-[14px] transition-colors"
-                    href="/trang-chu"
+                    href="/dang-bai-viet"
                   >
                     <div className="flex items-center gap-3">
                       <span className="material-symbols-outlined text-[20px]">dynamic_feed</span>
@@ -232,7 +430,7 @@ export default function TrangChuPage() {
 
                   <Link
                     className="flex items-center justify-between px-4 py-3 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container font-semibold text-[14px] transition-colors"
-                    href="/tim-kiem"
+                    href="/trac-nghiem"
                   >
                     <div className="flex items-center gap-3">
                       <span className="material-symbols-outlined text-[20px]">psychology</span>
@@ -242,7 +440,27 @@ export default function TrangChuPage() {
 
                   <Link
                     className="flex items-center justify-between px-4 py-3 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container font-semibold text-[14px] transition-colors"
-                    href="/ho-so"
+                    href="/cua-hang"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
+                      <span>Cửa hàng Vật phẩm</span>
+                    </div>
+                  </Link>
+
+                  <Link
+                    className="flex items-center justify-between px-4 py-3 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container font-semibold text-[14px] transition-colors"
+                    href="/doi-voucher"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-[20px]">toll</span>
+                      <span>Ví Xu &amp; Đổi thưởng</span>
+                    </div>
+                  </Link>
+
+                  <Link
+                    className="flex items-center justify-between px-4 py-3 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container font-semibold text-[14px] transition-colors"
+                    href="/quan-ly-ho-so"
                   >
                     <div className="flex items-center gap-3">
                       <span className="material-symbols-outlined text-[20px]">settings</span>
@@ -261,15 +479,21 @@ export default function TrangChuPage() {
                   <div className="flex items-center gap-3">
                     <div className="relative">
                       <img
-                        alt="Mai Lan"
+                        alt={currentUser?.hoTen || "Avatar"}
                         className="w-11 h-11 rounded-full object-cover ring-2 ring-primary/30"
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuDDNle5KknZCrX6DB6pAcwAjaWXb32XviwngCJmMtTK8UHfypXAXbAYodU6Rs27txuRlzScPtiYFy-XKX11i4ixNb4B2JQ9ZVl2VnFnolcM_UPNR7BdUNeO96_sDUbTK82c8XX1Be7R8Eq2yzyDh5YrBwLtv2kDcdkM_EfkR_lSA7gq7Z-4Mt9kQu_c1FtslrwiiXAW4_v223g4GraZdyd-iOVqdiqMAgLhIAail8QL"
+                        src={resolveMediaUrl(currentUser?.anhDaiDien) || DEFAULT_AVATAR_URL}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = DEFAULT_AVATAR_URL;
+                        }}
                       />
                       <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white"></span>
                     </div>
                     <div className="flex flex-col">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[14px] text-on-surface">Mai Lan, 24</span>
+                        <span className="font-bold text-[14px] text-on-surface">
+                          {currentUser?.hoTen || "Mai Lan"}
+                        </span>
                         <span
                           className="material-symbols-outlined text-primary text-[15px]"
                           style={{ fontVariationSettings: "'FILL' 1" }}
@@ -277,7 +501,9 @@ export default function TrangChuPage() {
                           verified
                         </span>
                       </div>
-                      <span className="text-[11px] text-on-surface-variant">Xác thực KYC 3D</span>
+                      <span className="text-[11px] text-on-surface-variant">
+                        {currentUser?.trangThaiKyc === "VERIFIED" ? "Đã xác thực KYC" : "Thành viên Amoura"}
+                      </span>
                     </div>
                   </div>
                   <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
@@ -286,8 +512,8 @@ export default function TrangChuPage() {
                 </Link>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => showToast("Đã kích hoạt ưu đãi gói Amoura VIP Premium!")}
+                  <Link
+                    href={currentUser?.vaiTro === "ADMIN" ? "/admin" : "/doi-voucher"}
                     className="flex-1 py-2 px-3 rounded-full bg-primary/10 hover:bg-primary/15 text-primary text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <span
@@ -296,10 +522,12 @@ export default function TrangChuPage() {
                     >
                       workspace_premium
                     </span>
-                    Nâng cấp VIP
-                  </button>
+                    {currentUser?.vaiTro === "ADMIN"
+                      ? "Admin Dashboard"
+                      : `${(currentUser?.soDuXu ?? 0).toLocaleString("vi-VN")} Xu`}
+                  </Link>
                   <button
-                    onClick={() => router.push("/dang-nhap")}
+                    onClick={handleLogout}
                     className="p-2 rounded-full hover:bg-surface-container text-on-surface-variant hover:text-error transition-colors cursor-pointer"
                     title="Đăng xuất"
                   >
@@ -323,7 +551,7 @@ export default function TrangChuPage() {
                     Bảng Tin Khoảnh Khắc
                   </h1>
                   <div className="flex items-center gap-1.5 bg-surface-container-low p-1 rounded-full border border-outline-variant/30 text-[13px] font-semibold">
-                    {["Dành cho bạn", "Đang theo dõi", "Gần bạn", "Mới nhất"].map((tab) => (
+                    {["Dành cho bạn", "Đang theo dõi", "Bài của tôi"].map((tab) => (
                       <button
                         key={tab}
                         onClick={() => setActiveTab(tab)}
@@ -341,11 +569,20 @@ export default function TrangChuPage() {
 
                 {/* Post Creator Box */}
                 <div className="p-5 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm flex flex-col gap-3.5">
+                  {postError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-primary text-xs font-semibold">
+                      {postError}
+                    </div>
+                  )}
                   <div className="flex items-start gap-3">
                     <img
-                      alt="Mai Lan"
+                      alt={currentUser?.hoTen || "Avatar"}
                       className="w-10 h-10 rounded-full object-cover"
-                      src="https://lh3.googleusercontent.com/aida-public/AB6AXuDDNle5KknZCrX6DB6pAcwAjaWXb32XviwngCJmMtTK8UHfypXAXbAYodU6Rs27txuRlzScPtiYFy-XKX11i4ixNb4B2JQ9ZVl2VnFnolcM_UPNR7BdUNeO96_sDUbTK82c8XX1Be7R8Eq2yzyDh5YrBwLtv2kDcdkM_EfkR_lSA7gq7Z-4Mt9kQu_c1FtslrwiiXAW4_v223g4GraZdyd-iOVqdiqMAgLhIAail8QL"
+                      src={resolveMediaUrl(currentUser?.anhDaiDien) || DEFAULT_AVATAR_URL}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = DEFAULT_AVATAR_URL;
+                      }}
                     />
                     <div className="flex-1">
                       <textarea
@@ -357,32 +594,51 @@ export default function TrangChuPage() {
                       />
                     </div>
                   </div>
+                  {postImageUrl && (
+                    <div className="relative w-40 h-28 rounded-xl overflow-hidden">
+                      <img
+                        src={resolveMediaUrl(postImageUrl) || postImageUrl}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPostImageUrl(null)}
+                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white text-xs cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-outline-variant/20">
                     <div className="flex items-center gap-1 sm:gap-2">
-                      <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant text-[12px] font-semibold transition-colors cursor-pointer">
+                      <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant text-[12px] font-semibold transition-colors cursor-pointer">
                         <span className="material-symbols-outlined text-primary text-[17px]">
                           image
                         </span>
                         Ảnh
-                      </button>
-                      <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant text-[12px] font-semibold transition-colors cursor-pointer">
-                        <span className="material-symbols-outlined text-secondary text-[17px]">
-                          videocam
-                        </span>
-                        Video
-                      </button>
-                      <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant text-[12px] font-semibold transition-colors cursor-pointer">
-                        <span className="material-symbols-outlined text-tertiary text-[17px]">
-                          mood
-                        </span>
-                        Cảm xúc
-                      </button>
-                      <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant text-[12px] font-semibold transition-colors cursor-pointer">
-                        <span className="material-symbols-outlined text-on-surface-variant text-[17px]">
-                          location_on
-                        </span>
-                        Vị trí
-                      </button>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleImagePick}
+                          className="hidden"
+                        />
+                      </label>
+                      <select
+                        value={postVisibility}
+                        onChange={(e) => setPostVisibility(e.target.value as "PUBLIC" | "FRIENDS" | "PRIVATE")}
+                        className="px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant text-[12px] font-semibold"
+                      >
+                        <option value="PUBLIC">Công khai</option>
+                        <option value="FRIENDS">Người tương hợp</option>
+                        <option value="PRIVATE">Chỉ mình tôi</option>
+                      </select>
+                      <Link
+                        href="/dang-bai-viet"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant text-[12px] font-semibold transition-colors"
+                      >
+                        Trình soạn nâng cao
+                      </Link>
                     </div>
                     <button
                       onClick={handleCreatePost}
@@ -394,195 +650,162 @@ export default function TrangChuPage() {
                 </div>
               </div>
 
-              {/* Dynamic Posts Created by User */}
-              {posts.map((p) => (
-                <article
-                  key={p.id}
-                  className="mb-6 p-5 md:p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm flex flex-col gap-4 animate-fade-in"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        alt="Mai Lan"
-                        className="w-11 h-11 rounded-full object-cover"
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuDDNle5KknZCrX6DB6pAcwAjaWXb32XviwngCJmMtTK8UHfypXAXbAYodU6Rs27txuRlzScPtiYFy-XKX11i4ixNb4B2JQ9ZVl2VnFnolcM_UPNR7BdUNeO96_sDUbTK82c8XX1Be7R8Eq2yzyDh5YrBwLtv2kDcdkM_EfkR_lSA7gq7Z-4Mt9kQu_c1FtslrwiiXAW4_v223g4GraZdyd-iOVqdiqMAgLhIAail8QL"
-                      />
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <h3 className="font-bold text-[15px] text-on-surface">Mai Lan, 24</h3>
-                          <span
-                            className="material-symbols-outlined text-primary text-[15px]"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
-                            verified
-                          </span>
-                        </div>
-                        <span className="text-[12px] text-on-surface-variant">Đà Nẵng • {p.time}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-[14px] text-on-surface leading-relaxed">{p.text}</p>
-                </article>
-              ))}
-
+              {/* Live Feed Posts from Database */}
               <div className="flex flex-col gap-6">
-                {/* Article 1: Thanh Hằng */}
-                <article className="p-5 md:p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm flex flex-col gap-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        alt="Thanh Hằng"
-                        className="w-11 h-11 rounded-full object-cover"
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuDXMkC4redRiOva47akNAXz7k5jSJVGirNSpW8OYAr54yfq0-Ec9sjFgrIuEC5h3XGPI1NrJtqSZBONeqKLvajC2CjKMI7CH54zx07czShXPMjlIVS484bdvPDl3uMcCQkjr1SNvdoscoTihkh2nysa_-Vry0EF2TWHHCO4yfWLdqD0VkIDjaBypmppPuuI4wgUwYZOKcIeTb1rjbiW48PwBCPPPFDRd1KElKyajwCd"
-                      />
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <h3 className="font-bold text-[15px] text-on-surface">Thanh Hằng, 26</h3>
-                          <span
-                            className="material-symbols-outlined text-primary text-[15px]"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
-                            verified
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold">
-                            98% Tương hợp
-                          </span>
-                        </div>
-                        <span className="text-[12px] text-on-surface-variant">Đà Nẵng • 30 phút trước</span>
-                      </div>
-                    </div>
-                    <button className="text-on-surface-variant hover:text-on-surface">
-                      <span className="material-symbols-outlined text-[20px]">more_horiz</span>
-                    </button>
-                  </div>
-                  <p className="text-[14px] text-on-surface leading-relaxed">
-                    &quot;Hoàng hôn chiều nay đẹp đến nao lòng. Một tách trà hoa cúc và cuốn sách yêu thích... Ai cũng xứng đáng tìm được một người có thể im lặng ngồi cạnh nhau mà vẫn thấy bình yên.&quot;
-                  </p>
-                  <div className="rounded-xl overflow-hidden aspect-[16/10] bg-surface-container">
-                    <img
-                      alt="Khoảnh khắc hoàng hôn"
-                      className="w-full h-full object-cover"
-                      src="https://lh3.googleusercontent.com/aida-public/AB6AXuDXMkC4redRiOva47akNAXz7k5jSJVGirNSpW8OYAr54yfq0-Ec9sjFgrIuEC5h3XGPI1NrJtqSZBONeqKLvajC2CjKMI7CH54zx07czShXPMjlIVS484bdvPDl3uMcCQkjr1SNvdoscoTihkh2nysa_-Vry0EF2TWHHCO4yfWLdqD0VkIDjaBypmppPuuI4wgUwYZOKcIeTb1rjbiW48PwBCPPPFDRd1KElKyajwCd"
-                    />
-                  </div>
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-surface-container border border-outline-variant/20">
-                    <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-[20px]">music_note</span>
-                    </div>
-                    <div className="flex flex-col flex-1">
-                      <span className="text-[12px] font-bold text-on-surface">
-                        Until I Found You - Stephen Sanchez
-                      </span>
-                      <span className="text-[11px] text-on-surface-variant">Đang nghe trên Spotify</span>
-                    </div>
-                    <span className="material-symbols-outlined text-primary text-[20px]">
-                      graphic_eq
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-outline-variant/20">
-                    <div className="flex items-center gap-4">
-                      <button
-                        onClick={() => {
-                          setLikePost1(!likePost1);
-                          setLikeCount1(likePost1 ? likeCount1 - 1 : likeCount1 + 1);
-                        }}
-                        className="flex items-center gap-1.5 text-primary text-[13px] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
-                      >
-                        <span
-                          className="material-symbols-outlined text-[20px]"
-                          style={{ fontVariationSettings: `'FILL' ${likePost1 ? 1 : 0}` }}
-                        >
-                          favorite
-                        </span>
-                        <span>{likeCount1} Yêu thích</span>
-                      </button>
-                      <button className="flex items-center gap-1.5 text-on-surface-variant text-[13px] font-semibold hover:text-on-surface transition-colors cursor-pointer">
-                        <span className="material-symbols-outlined text-[20px]">
-                          chat_bubble_outline
-                        </span>
-                        <span>8 Bình luận</span>
-                      </button>
-                    </div>
-                    <button
-                      onClick={() => showToast("Đã gửi tín hiệu Phá băng tới Thanh Hằng!")}
-                      className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary/10 hover:bg-primary/20 text-primary text-[12px] font-bold transition-colors cursor-pointer"
-                    >
-                      <span
-                        className="material-symbols-outlined text-[16px]"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                      >
-                        bolt
-                      </span>
-                      Gửi tín hiệu Phá băng
-                    </button>
-                  </div>
-                </article>
-
-                {/* Article 2: Hoàng Nam */}
-                <article className="p-5 md:p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm flex flex-col gap-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        alt="Hoàng Nam"
-                        className="w-11 h-11 rounded-full object-cover"
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuCTkdRp92OlOqT5Fk6BHU-kHN6zVQ1ePFK-LyquQnLkhWhTQZZSA3FZwMgOTsIebvjszdvsdls7d9TD7VEGOq3xwswBoCe13KB7E2hg64ZcU8dEW8pdUO7zyDa564dYz4FzZ3jgOXeAU5iyxH_RWnMGJJ08dOumwT25xJES-ZqZz8hlWlFLfjRWgYtRK_t0DOlY0quOK2p5SFyoJ3gF7GdlV5QbOF-ZHGIQBQgsVRG_"
-                      />
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <h3 className="font-bold text-[15px] text-on-surface">Hoàng Nam, 27</h3>
-                          <span
-                            className="material-symbols-outlined text-primary text-[15px]"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
-                            verified
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold">
-                            96% Tương hợp
-                          </span>
-                        </div>
-                        <span className="text-[12px] text-on-surface-variant">Hà Nội • 2 giờ trước</span>
-                      </div>
-                    </div>
-                    <button className="text-on-surface-variant hover:text-on-surface">
-                      <span className="material-symbols-outlined text-[20px]">more_horiz</span>
-                    </button>
-                  </div>
-                  <p className="text-[14px] text-on-surface leading-relaxed">
-                    &quot;Vừa hoàn thành xong một dự án lớn, tự thưởng cho mình một buổi tối cà phê sách acoustic. Bạn nghĩ sao về việc cùng nhau chia sẻ câu chuyện cuối tuần qua một cuộc gọi ngắn?&quot;
-                  </p>
-                  <div className="flex items-center justify-between pt-3 border-t border-outline-variant/20">
-                    <div className="flex items-center gap-4">
-                      <button
-                        onClick={() => {
-                          setLikePost2(!likePost2);
-                          setLikeCount2(likePost2 ? likeCount2 - 1 : likeCount2 + 1);
-                        }}
-                        className="flex items-center gap-1.5 text-on-surface-variant hover:text-primary text-[13px] font-semibold transition-colors cursor-pointer"
-                      >
-                        <span
-                          className="material-symbols-outlined text-[20px]"
-                          style={{ fontVariationSettings: `'FILL' ${likePost2 ? 1 : 0}` }}
-                        >
-                          favorite_border
-                        </span>
-                        <span>{likeCount2} Yêu thích</span>
-                      </button>
-                      <button className="flex items-center gap-1.5 text-on-surface-variant text-[13px] font-semibold hover:text-on-surface transition-colors cursor-pointer">
-                        <span className="material-symbols-outlined text-[20px]">
-                          chat_bubble_outline
-                        </span>
-                        <span>5 Bình luận</span>
-                      </button>
-                    </div>
-                    <Link
-                      href="/nhan-tin"
-                      className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary text-on-primary text-[12px] font-bold shadow-sm shadow-primary/20 hover:opacity-95 transition-opacity"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">video_call</span>
-                      Mời Video Call
+                {feedPosts.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-surface-container-low border border-outline-variant/30 text-center space-y-2">
+                    <p className="text-sm font-semibold text-on-surface">
+                      Chưa có bài viết nào hiển thị (hoặc hãy đăng nhập để xem bảng tin trực tiếp).
+                    </p>
+                    <Link href="/dang-nhap" className="inline-block text-xs font-bold text-primary hover:underline">
+                      Đăng nhập ngay →
                     </Link>
                   </div>
-                </article>
+                ) : (
+                  feedPosts.map((p) => (
+                    <article
+                      key={p.id}
+                      className="p-5 md:p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm flex flex-col gap-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <img
+                            alt={p.authorName}
+                            className="w-11 h-11 rounded-full object-cover"
+                            src={resolveMediaUrl(p.authorAvatar) || DEFAULT_AVATAR_URL}
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = DEFAULT_AVATAR_URL;
+                            }}
+                          />
+                          <div className="flex flex-col">
+                            <div className="flex items-center gap-1.5">
+                              <h3 className="font-bold text-[15px] text-on-surface">
+                                {p.authorName}
+                                {p.authorAge ? `, ${p.authorAge}` : ""}
+                              </h3>
+                              {p.authorKyc === "VERIFIED" && (
+                                <span
+                                  className="material-symbols-outlined text-primary text-[15px]"
+                                  style={{ fontVariationSettings: "'FILL' 1" }}
+                                >
+                                  verified
+                                </span>
+                              )}
+                              {p.authorMbti && (
+                                <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold">
+                                  {p.authorMbti}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[12px] text-on-surface-variant">
+                              {p.trangThai} • {new Date(p.ngayDang).toLocaleString("vi-VN")}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleReportPost(p.id)}
+                          title="Báo cáo bài viết"
+                          className="text-on-surface-variant hover:text-primary cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[20px]">flag</span>
+                        </button>
+                      </div>
+
+                      {p.noiDung && (
+                        <p className="text-[14px] text-on-surface leading-relaxed">{p.noiDung}</p>
+                      )}
+
+                      {p.hinhAnh && (
+                        <div className="rounded-xl overflow-hidden aspect-[16/10] bg-surface-container">
+                          <img
+                            alt="Khoảnh khắc"
+                            className="w-full h-full object-cover"
+                            src={resolveMediaUrl(p.hinhAnh) || p.hinhAnh}
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-3 border-t border-outline-variant/20">
+                        <div className="flex items-center gap-4">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLike(p.id)}
+                            className={`flex items-center gap-1.5 text-[13px] font-semibold transition-opacity cursor-pointer ${
+                              p.likedByMe ? "text-primary" : "text-on-surface-variant hover:text-primary"
+                            }`}
+                          >
+                            <span
+                              className="material-symbols-outlined text-[20px]"
+                              style={{ fontVariationSettings: `'FILL' ${p.likedByMe ? 1 : 0}` }}
+                            >
+                              favorite
+                            </span>
+                            <span>{p.likeCount} Yêu thích</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenComments((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                            }
+                            className="flex items-center gap-1.5 text-on-surface-variant text-[13px] font-semibold hover:text-on-surface transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[20px]">
+                              chat_bubble_outline
+                            </span>
+                            <span>{p.commentCount} Bình luận</span>
+                          </button>
+                        </div>
+                        <Link
+                          href="/nhan-tin"
+                          className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary/10 hover:bg-primary/20 text-primary text-[12px] font-bold transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">bolt</span>
+                          Nhắn tin
+                        </Link>
+                      </div>
+
+                      {(openComments[p.id] || p.comments.length > 0) && (
+                        <div className="pt-2 space-y-2 border-t border-outline-variant/15">
+                          {p.comments.map((c) => (
+                            <div
+                              key={c.id}
+                              className="px-3 py-2 rounded-xl bg-surface-container text-xs flex flex-col gap-0.5"
+                            >
+                              <span className="font-bold text-on-surface">{c.authorName}</span>
+                              <span className="text-on-surface-variant">{c.noiDung}</span>
+                            </div>
+                          ))}
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={commentInputs[p.id] || ""}
+                              onChange={(e) =>
+                                setCommentInputs((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void handleSendComment(p.id);
+                                }
+                              }}
+                              placeholder="Viết bình luận văn minh..."
+                              className="flex-1 px-3.5 py-2 rounded-full bg-surface-container text-xs outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSendComment(p.id)}
+                              className="px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-bold cursor-pointer"
+                            >
+                              Gửi
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  ))
+                )}
               </div>
             </section>
 
@@ -605,89 +828,51 @@ export default function TrangChuPage() {
                 </div>
 
                 <div className="flex flex-col gap-3">
-                  {/* Suggestion 1: Đức Huy */}
-                  <div className="p-3 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        alt="Đức Huy"
-                        className="w-12 h-12 rounded-xl object-cover shrink-0"
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuDJtiDOovsf1l7Y2DfTCmFGl5-FZX4hPlgxKEJtEbGStFLoSS_z4xTs237deUQUAvhqe0F-p39K3KPGvHWwR7C9hvTnkOwGrV0MGiOPbN1rk6V5UtaSubo0GXKUNp3PQMVFTmuqeuzJNCPjxOpwpJ_UaEgacS56tQCaRbQ9oUO8UNSM2ROIznwxx9Rgx5a5a4AakhsxKnoZY0EkPsUvg0KGrxJwjINngq89h_-NdOR7"
-                      />
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1">
-                          <span className="font-bold text-[14px] text-on-surface">Đức Huy, 29</span>
-                          <span
-                            className="material-symbols-outlined text-primary text-[14px]"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
-                            verified
+                  {suggestions.map((s) => (
+                    <div
+                      key={s.id}
+                      className="p-3 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-3">
+                        <img
+                          alt={s.hoTen}
+                          className="w-12 h-12 rounded-xl object-cover shrink-0"
+                          src={resolveMediaUrl(s.anhDaiDien) || DEFAULT_AVATAR_URL}
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = DEFAULT_AVATAR_URL;
+                          }}
+                        />
+                        <div className="flex flex-col">
+                          <span className="font-bold text-[14px] text-on-surface">
+                            {s.hoTen}, {s.tuoi}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">
+                            {s.distanceLabel} {s.mbti ? `• ${s.mbti}` : ""}
+                          </span>
+                          <span className="text-[11px] font-bold text-primary mt-0.5">
+                            {s.matchScore}% Hòa hợp tần số
                           </span>
                         </div>
-                        <span className="text-[11px] text-on-surface-variant">Bác sĩ nha khoa • TP. HCM</span>
-                        <span className="text-[11px] font-bold text-primary mt-0.5">
-                          95% Hòa hợp tần số
-                        </span>
                       </div>
-                    </div>
-                    <button
-                      onClick={() => toggleSuggestionLike("Đức Huy")}
-                      className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                        likedSuggestions["Đức Huy"]
-                          ? "bg-primary text-on-primary"
-                          : "bg-primary/10 hover:bg-primary text-primary hover:text-on-primary"
-                      }`}
-                      title="Thích"
-                    >
-                      <span
-                        className="material-symbols-outlined text-[18px]"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
+                      <button
+                        onClick={() => toggleSuggestionLike(s)}
+                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                          likedSuggestions[s.hoTen]
+                            ? "bg-primary text-on-primary"
+                            : "bg-primary/10 hover:bg-primary text-primary hover:text-on-primary"
+                        }`}
+                        title="Thích"
                       >
-                        favorite
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Suggestion 2: Hoàng Nam */}
-                  <div className="p-3 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        alt="Hoàng Nam"
-                        className="w-12 h-12 rounded-xl object-cover shrink-0"
-                        src="https://lh3.googleusercontent.com/aida-public/AB6AXuCTkdRp92OlOqT5Fk6BHU-kHN6zVQ1ePFK-LyquQnLkhWhTQZZSA3FZwMgOTsIebvjszdvsdls7d9TD7VEGOq3xwswBoCe13KB7E2hg64ZcU8dEW8pdUO7zyDa564dYz4FzZ3jgOXeAU5iyxH_RWnMGJJ08dOumwT25xJES-ZqZz8hlWlFLfjRWgYtRK_t0DOlY0quOK2p5SFyoJ3gF7GdlV5QbOF-ZHGIQBQgsVRG_"
-                      />
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1">
-                          <span className="font-bold text-[14px] text-on-surface">Hoàng Nam, 27</span>
-                          <span
-                            className="material-symbols-outlined text-primary text-[14px]"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
-                            verified
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-on-surface-variant">Kỹ sư phần mềm • Hà Nội</span>
-                        <span className="text-[11px] font-bold text-primary mt-0.5">
-                          96% Hòa hợp tần số
+                        <span
+                          className="material-symbols-outlined text-[18px]"
+                          style={{ fontVariationSettings: "'FILL' 1" }}
+                        >
+                          favorite
                         </span>
-                      </div>
+                      </button>
                     </div>
-                    <button
-                      onClick={() => toggleSuggestionLike("Hoàng Nam")}
-                      className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                        likedSuggestions["Hoàng Nam"]
-                          ? "bg-primary text-on-primary"
-                          : "bg-primary/10 hover:bg-primary text-primary hover:text-on-primary"
-                      }`}
-                      title="Thích"
-                    >
-                      <span
-                        className="material-symbols-outlined text-[18px]"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                      >
-                        favorite
-                      </span>
-                    </button>
-                  </div>
+                  ))}
                 </div>
               </div>
 
